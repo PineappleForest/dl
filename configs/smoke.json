@@ -1,0 +1,23 @@
+{
+  "_about": "Tiny settings for runpod/smoke_test.sh. They only check that every step runs; the numbers mean nothing.",
+
+  "data": {
+    "limit_files": 8,
+    "val_percent": 25.0
+  },
+
+  "train": {
+    "epochs": 2,
+    "steps_per_epoch": 12,
+    "batch_size": 16,
+    "val_batch_size": 16,
+    "log_every": 4
+  },
+
+  "gru": {
+    "epochs": 2,
+    "steps_per_epoch": 12,
+    "batch_size": 16,
+    "log_every": 4
+  }
+}

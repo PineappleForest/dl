@@ -1,0 +1,82 @@
+{
+  "_about": "Settings shared by all scripts. The three backbones are trained with exactly these values; keys that start with _ are comments.",
+
+  "data": {
+    "fps": 60,
+    "_test_datasets": "AMASS subsets (folder names) that are never trained on and form the test set",
+    "test_datasets": ["TotalCapture"],
+    "_val_percent": "share of the remaining subjects held out for validation (split by subject)",
+    "val_percent": 5.0,
+    "fallback_test_percent": 10.0,
+    "resample": "interp",
+    "min_frames": 30,
+    "smooth_n": 4,
+    "contact_threshold": 0.008,
+    "limit_files": 0
+  },
+
+  "model": {
+    "_hidden": "LSTM widths of TransPose's Pose-S1 / S2 / S3; they also set the parameter budget of each Transformer stage",
+    "hidden": [256, 64, 128],
+    "lstm_layers": 2,
+    "tf_width": [256, 64, 128],
+    "tf_layers": [4, 4, 4],
+    "tf_heads": [4, 4, 4],
+    "_tf_ff": "feed-forward width per Transformer stage; 0 = chosen automatically so the stage matches the LSTM stage's parameter count",
+    "tf_ff": [0, 0, 0],
+    "tf_dropout": 0.1,
+    "input_dropout": 0.2,
+    "trans_hidden": [64, 256]
+  },
+
+  "train": {
+    "epochs": 100,
+    "_steps_per_epoch": "0 = one pass over the training frames per epoch",
+    "steps_per_epoch": 0,
+    "batch_size": 256,
+    "_seq_lens": "window lengths in frames and how often each is used; 26 = TransPose's online window (20 past + 5 future)",
+    "seq_lens": [200, 100, 26],
+    "seq_len_probs": [0.7, 0.15, 0.15],
+    "lr": 0.001,
+    "min_lr": 0.00001,
+    "warmup_frac": 0.03,
+    "weight_decay": 0.0,
+    "grad_clip": 1.0,
+    "joint_noise_std": 0.04,
+    "_stage_inputs": "inputs of Pose-S2 / S3 during training: gt_noise (TransPose paper) or predicted",
+    "stage_inputs": "gt_noise",
+    "_trans_inputs": "inputs of the translation heads during training: predicted (fit to the predicted joints) or gt_noise",
+    "trans_inputs": "predicted",
+    "vel_windows": [1, 3, 9, 27],
+    "seed": 0,
+    "data_device": "auto",
+    "val_batch_size": 256,
+    "log_every": 50
+  },
+
+  "gru": {
+    "hidden": 128,
+    "layers": 2,
+    "epochs": 30,
+    "steps_per_epoch": 0,
+    "batch_size": 256,
+    "seq_len": 200,
+    "lr": 0.001,
+    "min_lr": 0.00001,
+    "warmup_frac": 0.03,
+    "grad_clip": 1.0,
+    "_gap": "outage length in frames at 60 fps: 6-30 frames = 100-500 ms",
+    "gap_min": 6,
+    "gap_max": 30,
+    "gaps_per_window": 3,
+    "_sensors": "sensors that can go silent: 0 / 1 = left / right forearm, 2 / 3 = left / right shank (4 = head and 5 = pelvis always report)",
+    "sensors": [0, 1, 2, 3],
+    "_curriculum_frac": "the longest outage grows from gap_min to gap_max over this share of the training",
+    "curriculum_frac": 0.5,
+    "acc_weight": 1.0,
+    "ori_weight": 1.0,
+    "seed": 0,
+    "data_device": "auto",
+    "log_every": 50
+  }
+}

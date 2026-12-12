@@ -1,0 +1,154 @@
+# Robust motion from six IMUs: backbone comparison on RunPod
+
+Scripts that train and compare three pose backbones on AMASS, plus the GRU that repairs missing
+sensor readings. Everything runs on the RunPod machine; nothing has to be installed on the PC.
+
+| What is trained | What it is |
+|---|---|
+| **TransPose** | The network class of the cloned [TransPose repository](https://github.com/Xinyu-Yi/TransPose) (`net.TransPoseNet`), trained from scratch. |
+| **LSTM** | The same three pose stages rebuilt in this project. Same sizes as TransPose, so it should land close to it: a check that the shared training code is sound. |
+| **Transformer** | The three pose stages as Transformer encoders, each sized to the parameter count of the stage it replaces. |
+| **GRU repair** | 2 layers x 128 units. Fills in the readings of a forearm or shank sensor that is silent for 100-500 ms. |
+
+All three backbones keep TransPose's interfaces (IMU -> leaf joints -> all joints -> joint rotations)
+and its two translation heads, so the repository's own inference and evaluation code runs on each.
+
+## Run it
+
+Copy this folder to the pod's volume (for example as `/workspace/dl`: upload a zip in Jupyter,
+`runpodctl send`, or `scp`). Then, in a terminal on the pod:
+
+```bash
+cd /workspace/dl
+bash runpod/00_setup.sh        # packages, git clone of TransPose, data and body-model checks, self-test
+bash runpod/smoke_test.sh      # recommended, a few minutes: every step on a tiny subset
+tmux new -s rmi 'bash runpod/run_all.sh'      # the real run; safe to restart, it resumes
+```
+
+`run_all.sh` runs these in order; each can also be run on its own:
+
+| Script | Does |
+|---|---|
+| `runpod/00_setup.sh` | Installs missing Python packages (without touching the pod's PyTorch or NumPy), clones TransPose into `$TRANSPOSE_DIR`, checks AMASS, converts the SMPL model, runs `python -m rmi.selftest`. |
+| `runpod/01_preprocess.sh` | AMASS -> synthetic IMU data: train / validation shards and the held-out test set. |
+| `runpod/02_train_backbones.sh` | Trains TransPose, Transformer and LSTM, one after the other, with the same settings. |
+| `runpod/03_train_gru.sh` | Trains the GRU repair and reports its error against holding the last reading. |
+| `runpod/04_evaluate.sh` | Scores the three backbones with the TransPose repository's evaluator, offline and online. |
+| `runpod/05_visualize.sh` | Metric charts, training curves, GRU chart, side-by-side motion videos, trajectories. |
+
+### Two things the pod needs
+
+1. **AMASS (SMPL+H)** extracted so that the dataset folders sit in one folder:
+   `AMASS/TotalCapture/s1/acting1_poses.npz`, `AMASS/BMLrub/...`, `AMASS/BMLhandball/...`
+   The default location is `/workspace/AMASS`. If yours differs: `export AMASS_DIR=/path/to/AMASS`
+   before running, or edit [runpod/env.sh](runpod/env.sh). Archives (`*.tar.bz2`) that are not
+   extracted yet are extracted by the setup script.
+2. **The SMPL body model**, which has to be downloaded by hand (licence): register at
+   <https://smpl.is.tue.mpg.de>, download "SMPL for Python" version 1.0.0, and copy
+   `smpl/models/basicmodel_m_lbs_10_207_0_v1.0.0.pkl` to `/workspace/smpl/`.
+   The setup script stops with these instructions until the file is there.
+   The SMPL+H model that ships with AMASS is a different model and does not work.
+
+### Paths
+
+Set in [runpod/env.sh](runpod/env.sh); export a variable before running to override it.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `AMASS_DIR` | `/workspace/AMASS` | extracted AMASS datasets |
+| `SMPL_FILE` | `/workspace/smpl/basicmodel_m_lbs_10_207_0_v1.0.0.pkl` | official SMPL model (male) |
+| `TRANSPOSE_DIR` | `/workspace/TransPose` | where the repository is cloned |
+| `WORK_DIR` | `/workspace/rmi_work` | everything this project writes |
+| `CONFIG` | `configs/default.json` | settings file |
+
+## Results
+
+| File | Content |
+|---|---|
+| `$WORK_DIR/eval/results.md` | The comparison: SIP error, angular error, positional error, mesh error and jitter for each backbone, offline and online, plus parameter counts and translation error. Also as `results.json` and `results.csv`. |
+| `$WORK_DIR/vis/metrics_*.png` | The same numbers as charts. |
+| `$WORK_DIR/vis/training_*.png` | Validation errors and training losses per epoch. |
+| `$WORK_DIR/vis/motion_*.mp4` | Ground truth, TransPose, Transformer and LSTM side by side. |
+| `$WORK_DIR/vis/trajectory_*.png` | Root trajectory from above. |
+| `$WORK_DIR/vis/gru_repair.png`, `$WORK_DIR/runs/gru/gru_eval.json` | GRU repair against holding the last reading. |
+| `$WORK_DIR/runs/<backbone>/` | Checkpoints (`best.pt`, `last.pt`), `history.json`, `params.json`. For TransPose also `transpose_weights_best.pt`, a weight file the repository loads as is. |
+
+## What is the same for the three backbones, and what differs
+
+The same, from one settings file ([configs/default.json](configs/default.json)):
+
+- training data, validation subjects and test set
+- the windows each step sees (same seed, same window lengths 200 / 100 / 26 frames, same order)
+- losses, optimiser (Adam), learning rate (1e-3, warm-up then cosine), 100 epochs, steps per epoch,
+  batch size (256 windows of 200 frames), gradient clipping, input dropout, joint noise
+- the two translation heads (TransPose's LSTMs) and all post-processing
+- evaluation code, test motions, checkpoint rule (best validation joint-rotation error)
+
+Different: only the three pose stages.
+
+| Parameters | TransPose | LSTM | Transformer |
+|---|---:|---:|---:|
+| Pose-S1 (IMU -> leaf joints) | 2,656,015 | 2,656,015 | 2,656,783 |
+| Pose-S2 (-> all joints) | 180,421 | 180,421 | 180,253 |
+| Pose-S3 (-> joint rotations) | 700,762 | 700,762 | 700,798 |
+| Trans-B1 + Trans-B2 | 1,261,573 | 1,261,573 | 1,261,573 |
+| Total | 4,798,771 | 4,798,771 | 4,799,407 |
+
+These are the counts the code is built to produce (the feed-forward width of each Transformer
+stage is solved for: 768 / 198 / 393 at widths 256 / 64 / 128, 4 layers, 4 heads). The self-test and
+every training run print the real counts; the self-test fails if a stage is off by more than 1 %.
+
+To change a setting for all three, edit the settings file or pass it on the command line:
+
+```bash
+bash runpod/02_train_backbones.sh --set train.epochs=50 train.lr=5e-4
+```
+
+Pass the same `--set` to the later scripts too, or better, put the change in the settings file.
+
+## How it works
+
+- **Data** ([rmi/preprocess.py](rmi/preprocess.py)) follows TransPose's `preprocess.py`: 24 body
+  joints of the SMPL+H poses, AMASS frame rotated to the DIP frame, six virtual sensors (forearms,
+  shanks, head, pelvis), orientations from joint rotations, accelerations from finite differences
+  of mesh vertices at 60 fps. The body model, kinematics and input normalisation are imported
+  from the clone. Subjects are split before any windowing. Test set: the AMASS subset named in
+  `data.test_datasets` (TotalCapture), never trained on.
+- **Training** ([rmi/train_backbone.py](rmi/train_backbone.py)) uses the recipe of the TransPose
+  paper, because the repository contains no training code: each sub-network has its own loss;
+  Pose-S2 and Pose-S3 are fed ground-truth joints with Gaussian noise (sigma 0.04); the translation
+  heads are fed the joints predicted by the pose stages.
+- **Evaluation** ([rmi/evaluate.py](rmi/evaluate.py)) calls the repository's
+  `normalize_and_concat`, `forward_offline`, `forward_online` and `PoseEvaluator`. For the
+  Transformer and LSTM, the repository's network object is used with its five sub-networks swapped
+  for ours ([rmi/tp_bridge.py](rmi/tp_bridge.py)), so pose reconstruction, translation fusion and
+  scoring are the repository's code for all three.
+- **GRU repair** ([rmi/train_gru.py](rmi/train_gru.py)): input is the 72 sensor features with the
+  silent sensor held at its last reading, the mask and the gap age. The GRU is causal and changes
+  only the missing readings. Outages grow from 100 ms to 500 ms during the first half of training.
+  This is the sensor-only stage; feeding repaired input into the backbones is the next step.
+
+## Good to know
+
+- **Nothing here was executed on the PC it was written on** (no Python there by choice). The setup
+  self-test and the smoke test are the first real runs: do both before the long run and send back
+  any error they print.
+- The test data is synthetic IMU data from AMASS TotalCapture, so the numbers are not directly
+  comparable with the real-sensor numbers in the TransPose paper. A test set in the repository's
+  own `test.pt` format (for example real DIP-IMU processed with the repository's `preprocess.py`)
+  can be added with `bash runpod/04_evaluate.sh --test-set DIP=/path/to/folder`.
+- TransPose's released weights can be scored next to the trained runs:
+  `--runs transpose=$WORK_DIR/runs/transpose official=/path/to/weights.pt` (list every run you want).
+- Online evaluation feeds one frame at a time and takes the longest (expect tens of minutes per
+  backbone on TotalCapture). `--modes offline` skips it.
+- The repository's evaluator builds the full body mesh of a whole motion at once: roughly 1 GB of
+  RAM per 1,000 frames, so a 10,000-frame motion needs about 10 GB. If the evaluation is killed
+  for lack of memory, use a pod with more RAM (not a bigger GPU).
+- No `tmux` on the pod? `nohup bash runpod/run_all.sh > run.log 2>&1 &` does the same job; follow
+  it with `tail -f run.log`. Each step also writes its own log to `$WORK_DIR/logs/`.
+- If the scripts fail with `$'\r': command not found`, the files got Windows line endings on the
+  way to the pod: `sed -i 's/\r$//' runpod/*.sh`.
+- If the GPU runs out of memory, lower `train.batch_size` in the settings file (it applies to all
+  three backbones, so the comparison stays fair).
+- After changing data settings or adding datasets, run `bash runpod/01_preprocess.sh` again; it
+  reprocesses what changed (`--force` rebuilds everything).
