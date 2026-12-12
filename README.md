@@ -38,11 +38,16 @@ tmux new -s rmi 'bash runpod/run_all.sh'      # the real run; safe to restart, i
 
 ### Two things the pod needs
 
-1. **AMASS (SMPL+H)** extracted so that the dataset folders sit in one folder:
-   `AMASS/TotalCapture/s1/acting1_poses.npz`, `AMASS/BMLrub/...`, `AMASS/BMLhandball/...`
+1. **AMASS (SMPL+H)** in one folder, either as the archives downloaded from the website
+   (`ACCAD.tar.bz2`, `BMLhandball.tar.bz2`, ...) or already extracted, one folder per dataset:
+   `AMASS/TotalCapture/s1/acting1_poses.npz`, `AMASS/ACCAD/...`, `AMASS/BMLhandball/...`
+   The setup script extracts every archive that is not extracted yet into the same folder. If it
+   is interrupted, running it again continues with the archive it stopped at. The archives can be
+   deleted afterwards to save space.
    The default location is `/workspace/AMASS`. If yours differs: `export AMASS_DIR=/path/to/AMASS`
-   before running, or edit [runpod/env.sh](runpod/env.sh). Archives (`*.tar.bz2`) that are not
-   extracted yet are extracted by the setup script.
+   before running, or edit [runpod/env.sh](runpod/env.sh).
+   Only the folder name `TotalCapture` matters (it is the test set); other folders may be named
+   differently from their archives. Motion files must be the SMPL+H ones (`..._poses.npz`).
 2. **The SMPL body model**, which has to be downloaded by hand (licence): register at
    <https://smpl.is.tue.mpg.de>, download "SMPL for Python" version 1.0.0, and copy
    `smpl/models/basicmodel_m_lbs_10_207_0_v1.0.0.pkl` to `/workspace/smpl/`.

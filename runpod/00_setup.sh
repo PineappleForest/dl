@@ -80,6 +80,15 @@ echo "== AMASS =="
 count_motions() {
   (find -L "$1" \( -name '*_poses.npz' -o -name '*_stageii.npz' \) 2>/dev/null || true) | wc -l
 }
+# name of the folder an archive unpacks to (taken from its first entry); empty when it cannot be told
+archive_top_folder() {
+  local first
+  first="$( (tar -tf "$1" 2>/dev/null || true) | head -n 1)"
+  first="${first#./}"
+  first="${first%%/*}"
+  if [ "$first" = "." ]; then first=""; fi
+  printf '%s' "$first"
+}
 if [ ! -d "$AMASS_DIR" ]; then
   echo "AMASS folder not found: $AMASS_DIR"
   hint="$(find -L "$WORKSPACE" -maxdepth 6 -name '*_poses.npz' -print -quit 2>/dev/null || true)"
@@ -90,20 +99,56 @@ if [ ! -d "$AMASS_DIR" ]; then
   echo "Set it with:  export AMASS_DIR=/path/to/AMASS   (or edit runpod/env.sh), then run this script again."
   exit 1
 fi
+
+# The downloads from the AMASS website (ACCAD.tar.bz2, ...) can simply be left in AMASS_DIR: every
+# archive that is not extracted yet is extracted here, next to the archives.
+#   <archive>.started   an extraction that did not finish  -> the archive is extracted again
+#   <archive>.done      extracted by this script           -> skipped while what it unpacked is still there
+#   neither             skipped when the folder it unpacks to already holds motions (extracted by hand)
+archives="$( (find -L "$AMASS_DIR" -maxdepth 2 \( -name '*.tar.bz2' -o -name '*.tar.gz' -o -name '*.tar' \) 2>/dev/null || true) | sort)"
+if [ -n "$archives" ]; then
+  notes="$AMASS_DIR/.extract_notes"
+  while IFS= read -r archive; do
+    name="$(basename "$archive")"
+    if [[ "$name" == *.bz2 ]] && ! command -v bzip2 >/dev/null 2>&1; then
+      echo "bzip2 is not installed, so $name cannot be read."
+      echo "Run:  apt-get update && apt-get install -y bzip2   and start this script again."
+      exit 1
+    fi
+    top="$(archive_top_folder "$archive")"
+    extracted=no
+    if [ ! -f "$notes/$name.started" ]; then
+      if [ -f "$notes/$name.done" ]; then
+        if [ -z "$top" ] || [ -e "$AMASS_DIR/$top" ]; then extracted=yes; fi
+      elif [ -n "$top" ] && [ -d "$AMASS_DIR/$top" ] && [ "$(count_motions "$AMASS_DIR/$top")" -gt 0 ]; then
+        extracted=yes
+      fi
+    fi
+    if [ "$extracted" = yes ]; then
+      continue
+    fi
+    echo "extracting $name ..."
+    mkdir -p "$notes"
+    : > "$notes/$name.started"
+    if ! tar -xf "$archive" -C "$AMASS_DIR"; then
+      echo
+      echo "Extracting $archive failed; tar's message is above."
+      echo "  'No space left on device': the volume is full - free some space or enlarge the volume."
+      echo "  'Unexpected EOF' or 'ends unexpectedly': the download of this archive is incomplete - download it again."
+      echo "Then run this script again; it starts again with this archive."
+      exit 1
+    fi
+    : > "$notes/$name.done"
+    rm -f "$notes/$name.started"
+  done <<< "$archives"
+fi
+
 count="$(count_motions "$AMASS_DIR")"
 if [ "$count" -eq 0 ]; then
-  archives="$( (find -L "$AMASS_DIR" -maxdepth 2 \( -name '*.tar.bz2' -o -name '*.tar.gz' -o -name '*.tar' \) 2>/dev/null || true) | sort)"
-  if [ -z "$archives" ]; then
-    echo "No motion files (*_poses.npz) and no archives below $AMASS_DIR."
-    echo "AMASS_DIR must hold the extracted SMPL+H datasets from https://amass.is.tue.mpg.de"
-    exit 1
-  fi
-  echo "No extracted motions yet - extracting the archives into $AMASS_DIR"
-  while IFS= read -r archive; do
-    echo "  $archive"
-    tar -xf "$archive" -C "$AMASS_DIR"
-  done <<< "$archives"
-  count="$(count_motions "$AMASS_DIR")"
+  echo "No motion files (*_poses.npz) below $AMASS_DIR."
+  echo "AMASS_DIR must hold the SMPL+H datasets from https://amass.is.tue.mpg.de, either as the downloaded"
+  echo ".tar.bz2 archives or already extracted (one folder per dataset)."
+  exit 1
 fi
 echo "$count motion files in $AMASS_DIR"
 for folder in "$AMASS_DIR"/*/; do
