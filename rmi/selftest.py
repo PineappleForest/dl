@@ -59,7 +59,9 @@ def check_rotations(ctx):
     assert (rot - art.math.axis_angle_to_rotation_matrix(aa)).abs().max() < 1e-5, 'axis-angle -> matrix'
     x = torch.randn(200, 6, generator=gen)
     assert (r6d_to_matrix(x) - art.math.r6d_to_rotation_matrix(x)).abs().max() < 1e-5, '6D -> matrix'
-    assert (matrix_to_r6d(rot) - art.math.rotation_matrix_to_r6d(rot)).abs().max() < 1e-6, 'matrix -> 6D'
+    # checked against the repository's decoder: its own encoder (rotation_matrix_to_r6d) stops inside
+    # a .view() call on current PyTorch, whatever it is given
+    assert (art.math.r6d_to_rotation_matrix(matrix_to_r6d(rot)) - rot).abs().max() < 1e-5, 'matrix -> 6D'
     back = axis_angle_to_matrix(matrix_to_axis_angle(rot.double()).float())
     assert (back - rot).abs().max() < 1e-4, 'matrix -> axis-angle'
     other = axis_angle_to_matrix(torch.randn(200, 3, generator=gen))
@@ -210,7 +212,7 @@ def check_outage(ctx):
     repaired, _ = model(filled, valid, age)
     assert (repaired - filled).abs().max() < 1e-4, 'an untrained GRU must reproduce the hold-last fill'
     acc_err, ori_err = reading_errors(repaired, x)
-    assert acc_err.shape == (4, 120, 6) and float((acc_err * valid).max()) == 0.0
+    assert acc_err.shape == (4, 120, 6) and float((acc_err.detach() * valid).max()) == 0.0
     ((repaired - x) * (1 - valid[..., sensor])).pow(2).mean().backward()
     assert model.head.weight.grad is not None and torch.isfinite(model.head.weight.grad).all()
     return 'outage masks, hold-last fill and GRU repair'
