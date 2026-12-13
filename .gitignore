@@ -1,3 +1,0 @@
-# The SMPL body model must never be pushed to a public repository: its licence forbids
-# redistribution. Keep it in smpl/ here, and copy it to the pod yourself (see README.md).
-*.pkl
