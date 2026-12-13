@@ -7,6 +7,14 @@ LSTM stage differ only in the sequence model:
                    module (same attribute names, so the parameter count is identical).
 * ``transformer``  Linear -> sinusoidal positions -> pre-norm Transformer encoder -> Linear.
 
+The Transformer core has two switches for the ablations (rmi/ablations.py); their defaults are the
+design that is compared with the LSTMs:
+
+* ``positions``    'random' (sinusoidal frame positions that start at a random place during
+                   training), 'fixed' (they always start at frame 0) or 'none' (no positions)
+* ``past``, ``future``   how many frames back / ahead a frame may attend to in every layer;
+                   -1 = no limit. past=0, future=0: its own frame only; future=0: the past only.
+
 All tensors are batch-first: (batch, frames, features).
 """
 
@@ -41,10 +49,15 @@ def solve_ff(n_in, n_out, width, layers, target):
 
 class SeqStage(nn.Module):
     def __init__(self, n_in, n_out, core='lstm', width=256, layers=2, bidirectional=True, heads=4, ff=1024,
-                 dropout=0.1, input_dropout=0.2, window=200, max_len=4096):
+                 dropout=0.1, input_dropout=0.2, window=200, max_len=4096, positions='random', past=-1, future=-1):
         super().__init__()
         self.n_in, self.n_out, self.core = int(n_in), int(n_out), core
         self.window = int(window)
+        self.positions, self.past, self.future = str(positions), int(past), int(future)
+        if self.positions not in ('random', 'fixed', 'none'):
+            raise ValueError('positions must be "random", "fixed" or "none"')
+        if self.past < -1 or self.future < -1:
+            raise ValueError('past and future must be -1 (no limit) or a number of frames')
         self.dropout = nn.Dropout(input_dropout)
         if core == 'lstm':
             self.linear1 = nn.Linear(n_in, width)
@@ -77,17 +90,33 @@ class SeqStage(nn.Module):
             return self._encode(x), None
         return self._encode_long(x), None
 
+    def span_mask(self, frames, device):
+        """Attention mask (frames, frames) for ``past`` / ``future``: True where a frame (row) may not
+        attend to another frame (column). None when there is no limit."""
+        if self.past < 0 and self.future < 0:
+            return None
+        index = torch.arange(frames, device=device)
+        ahead = index.unsqueeze(0) - index.unsqueeze(1)      # [row, column]: how far the column lies after the row
+        blocked = torch.zeros(frames, frames, dtype=torch.bool, device=device)
+        if self.future >= 0:
+            blocked = blocked | (ahead > self.future)
+        if self.past >= 0:
+            blocked = blocked | (ahead < -self.past)
+        return blocked                                       # the diagonal is never blocked
+
     def _encode(self, x):
         batch, frames, _ = x.shape
         hidden = self.linear1(self.dropout(x))
-        if self.training:
-            # random absolute offset: the stage cannot rely on where a window starts, only on
-            # relative timing, so short windows (online inference) behave like long ones
-            offset = torch.randint(0, self.pe.shape[0] - frames + 1, (batch, 1), device=x.device)
-        else:
-            offset = torch.zeros(batch, 1, dtype=torch.long, device=x.device)
-        position = offset + torch.arange(frames, device=x.device).unsqueeze(0)
-        return self.linear2(self.encoder(hidden + self.pe[position]))
+        if self.positions != 'none':
+            if self.training and self.positions == 'random':
+                # random absolute offset: the stage cannot rely on where a window starts, only on
+                # relative timing, so short windows (online inference) behave like long ones
+                offset = torch.randint(0, self.pe.shape[0] - frames + 1, (batch, 1), device=x.device)
+            else:
+                offset = torch.zeros(batch, 1, dtype=torch.long, device=x.device)
+            position = offset + torch.arange(frames, device=x.device).unsqueeze(0)
+            hidden = hidden + self.pe[position]
+        return self.linear2(self.encoder(hidden, mask=self.span_mask(frames, x.device)))
 
     def _encode_long(self, x, chunk_batch=64):
         """Sequences longer than the context window: overlapping windows (50 % hop), keeping the

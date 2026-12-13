@@ -24,7 +24,7 @@ import torch
 
 from . import layout, tp_bridge
 from .infer import default_runs, find_test_sets, load_model, load_test_set, parse_named, predict
-from .settings import add_common_args, load_config
+from .settings import Config, add_common_args, load_config
 from .utils import get_device, load_json, log, save_json
 
 DISTANCES = (1, 2, 5, 10)                                   # metres travelled
@@ -87,15 +87,19 @@ class Scorer:
 
 
 def settings_differences(models):
-    """Settings that differ between the trained runs (they should all be identical)."""
+    """Settings that differ between the trained runs (they should all be identical). A setting that a
+    run does not have yet, because it was added to the project after that run, counts with its default."""
     configs = [(m['name'], m['config']) for m in models if m['config']]
     lines = []
     if len(configs) < 2:
         return lines
+    defaults = Config().to_dict()
     first_name, first = configs[0]
     for name, config in configs[1:]:
         for section in ('data', 'model', 'train'):
-            a, b = first.get(section, {}), config.get(section, {})
+            a, b = dict(defaults[section]), dict(defaults[section])
+            a.update(first.get(section, {}))
+            b.update(config.get(section, {}))
             for key in sorted(set(a) | set(b)):
                 if a.get(key) != b.get(key):
                     lines.append('%s.%s: %s = %r, %s = %r' % (section, key, first_name, a.get(key), name, b.get(key)))

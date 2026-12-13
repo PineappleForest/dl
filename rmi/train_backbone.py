@@ -29,7 +29,7 @@ from .data import ShardData, has_split
 from .losses import backbone_losses
 from .models import STAGES, CascadeBackbone, build_spec, cascade, param_table, run_stage
 from .rotation import r6d_to_matrix, rotation_angle
-from .settings import add_common_args, load_config
+from .settings import add_common_args, load_config, settings_changes
 from .utils import (atomic_torch_save, choose_data_device, cpu_state_dict, fmt_time, get_device, log, lr_at,
                     save_json, set_seed, torch_load)
 
@@ -187,8 +187,9 @@ def main():
         ckpt = torch_load(last_file)
         if ckpt.get('backbone') != args.backbone:
             raise SystemExit('%s holds a "%s" run, not "%s"' % (last_file, ckpt.get('backbone'), args.backbone))
-        if ckpt['config']['train'] != cfg.to_dict()['train'] or ckpt['config']['model'] != cfg.to_dict()['model']:
-            log('WARNING: the settings differ from the ones this run was started with')
+        changes = settings_changes(ckpt['config'], cfg.to_dict())
+        if changes:
+            log('WARNING: the settings differ from the ones this run was started with: ' + '; '.join(changes))
         net.load_state_dict(ckpt['model'])
         optimizer.load_state_dict(ckpt['optimizer'])
         start_epoch, best, history = int(ckpt['epoch']), ckpt['best'], ckpt['history']

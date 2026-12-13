@@ -25,6 +25,10 @@
     "_tf_ff": "feed-forward width per Transformer stage; 0 = chosen automatically so the stage matches the LSTM stage's parameter count",
     "tf_ff": [0, 0, 0],
     "tf_dropout": 0.1,
+    "_tf_positions": "switches for the ablations (runpod/06_ablations.sh sets them per variant; leave them as they are for the comparison). Frame positions: random (random start in training), fixed (from frame 0) or none. tf_past / tf_future: frames a frame may attend back / ahead to in every layer, -1 = no limit",
+    "tf_positions": "random",
+    "tf_past": -1,
+    "tf_future": -1,
     "input_dropout": 0.2,
     "trans_hidden": [64, 256]
   },

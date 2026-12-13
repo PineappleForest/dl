@@ -37,6 +37,43 @@ tmux new -s rmi 'bash runpod/run_all.sh'      # the real run; safe to restart, i
 | `runpod/04b_evaluate_outages.sh` | Silences one forearm or shank sensor at a time in the test motions and scores each backbone on complete readings, on the last reading held, and with the GRU repair in front of it. |
 | `runpod/05_visualize.sh` | Metric charts, training curves, GRU chart, outage charts, side-by-side motion videos, trajectories. |
 
+### Afterwards: ablations of the Transformer
+
+Not part of `run_all.sh`. When `run_all.sh` has finished:
+
+```bash
+bash runpod/smoke_test_ablations.sh                    # a few minutes, on the data of the smoke test
+tmux new -s ablations 'bash runpod/06_ablations.sh'    # the real ablations; safe to restart, it resumes
+```
+
+| Study | Question | Rows | Extra trainings |
+|---|---|---|---:|
+| Stage swap | Which pose stage gains from attention? | LSTM or Transformer in each of the three pose stages: all 8 combinations, put together from the two finished runs. TransPose is listed next to them. | 0 |
+| Frame order | Does the Transformer have to be told the order of the frames? | No frame positions / positions from frame 0 / positions with a random start (the design of the comparison). | 2 |
+| Attention span | How much do the other frames add, and what does a model without look-ahead lose? | Own frame only / 20 past + 5 future frames per layer / past frames only / all frames (the design of the comparison). | 3 |
+| Depth at equal size | Do more layers or wider layers help? | 2 / 4 (the design of the comparison) / 6 encoder layers. The feed-forward widths are solved so the parameter count stays the same: 2051 / 528 / 1045 at 2 layers, 340 / 88 / 175 at 6. | 2 |
+
+An **extra training** is one more Transformer backbone trained from scratch with one setting
+changed and everything else as in the main run (data, seed, windows, epochs, steps). Each takes
+about as long as the Transformer did in `run_all.sh`; the command prints an estimate when it
+starts. The Transformer of the main run is the reference of every study and is not trained again.
+
+The table of the stage swap is written first, before any training starts (nine models are scored,
+so it takes about three times as long as the offline part of `04_evaluate.sh`). The seven
+trainings follow, one after the other, and the complete report is written at the end. Everything
+goes to `$WORK_DIR/ablations` (see Results).
+
+```bash
+bash runpod/06_ablations.sh --studies swap           # only the study that needs no training
+bash runpod/06_ablations.sh --studies swap order     # any selection of swap, order, span, depth
+bash runpod/06_ablations.sh --no-train               # the report of what is trained so far
+bash runpod/06_ablations.sh --set train.epochs=30    # shorter trainings for every variant
+```
+
+With `--set`, the settings no longer match the main run, so a reference with the same settings is
+trained as well (8 shorter trainings) and the comparison stays like for like. Use `--out` to keep
+such a set apart from full-length ablations.
+
 ### Two things the pod needs
 
 1. **AMASS (SMPL+H)** in one folder, either as the archives downloaded from the website
@@ -84,6 +121,9 @@ Set in [runpod/env.sh](runpod/env.sh); export a variable before running to overr
 | `$WORK_DIR/vis/trajectory_*.png` | Root trajectory from above. |
 | `$WORK_DIR/vis/gru_repair.png`, `$WORK_DIR/runs/gru/gru_eval.json` | GRU repair against holding the last reading. |
 | `$WORK_DIR/runs/<backbone>/` | Checkpoints (`best.pt`, `last.pt`), `history.json`, `params.json`. For TransPose also `transpose_weights_best.pt`, a weight file the repository loads as is. |
+| `$WORK_DIR/ablations/ablations.md` | The ablations (`06_ablations.sh`): one table per study with the five error measures of the repository's evaluator, and on how many test motions each row beats the design of the comparison. Also as `ablations.json` and `ablations.csv`. |
+| `$WORK_DIR/ablations/charts/` | The ablation tables as charts (`ablation_<study>_<test set>_<mode>.png`) and the validation errors of the trained variants per epoch (`ablation_<study>_training.png`). |
+| `$WORK_DIR/ablations/runs/<variant>/` | The trained variants: checkpoints, `history.json`, `params.json`. The log of the command is `$WORK_DIR/ablations/ablations.log`. |
 
 ## What is the same for the three backbones, and what differs
 
@@ -148,12 +188,34 @@ Pass the same `--set` to the later scripts too, or better, put the change in the
   sensor returns, and all frames. In the proposal's evaluation plan this gives rows A (LSTM, last
   reading held), B (Transformer, last reading held) and E (Transformer, sensor-only GRU). Rows C
   and D need the task-aware GRU, which is not built.
+- **Ablations** ([rmi/ablations.py](rmi/ablations.py)): the Transformer stage
+  ([rmi/models/stages.py](rmi/models/stages.py)) has two switches. `model.tf_positions` sets the
+  frame positions: `random` (they start at a random place in every training window), `fixed` (from
+  frame 0) or `none`. `model.tf_past` / `model.tf_future` limit how many frames back / ahead a
+  frame may attend to in every layer (-1 = no limit). Their defaults are the design of the
+  comparison; every trained variant changes one of them, or the number of layers. The stage swap
+  needs no training: every sub-network is trained on its own loss and from noisy ground-truth
+  joints, so no stage was fitted to the output of another one, and Pose-S1 of one run can feed
+  Pose-S2 of the other. Every row is scored like the backbones in `results.md`. Each row is a
+  single training run; TransPose and "LSTM in all three stages" are the same network trained
+  twice, so the gap between those two rows shows how much two runs differ by chance.
 
 ## Good to know
 
 - **Nothing here was executed on the PC it was written on** (no Python there by choice). The setup
   self-test and the smoke test are the first real runs: do both before the long run and send back
-  any error they print.
+  any error they print. The same holds for the ablations: run `runpod/smoke_test_ablations.sh`
+  before `runpod/06_ablations.sh`.
+- The ablations train seven more Transformers, so plan for about seven times the Transformer's
+  training time in `run_all.sh`, plus the scoring of 16 models (offline only, unless `--modes
+  offline online` is given). Interrupting is harmless: the same command continues where it stopped.
+- A limit on the attention span costs GPU memory in training (PyTorch keeps a copy of the limit
+  for every layer and window: by estimate about 2 GB more than the main run at the default
+  sizes; this was not measured). Before the
+  long trainings, `06_ablations.sh` therefore tries six training steps of such a variant. If they
+  fail, it tries again with the training data kept in main memory (`train.data_device=cpu`, which
+  changes no result) and trains the two variants concerned that way. If that fails too, it stops
+  at once and says so; `--studies swap order depth` then leaves the attention span out.
 - The test data is synthetic IMU data from AMASS TotalCapture, so the numbers are not directly
   comparable with the real-sensor numbers in the TransPose paper. A test set in the repository's
   own `test.pt` format (for example real DIP-IMU processed with the repository's `preprocess.py`)

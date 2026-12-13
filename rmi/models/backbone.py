@@ -14,6 +14,8 @@ Every backbone has the five sub-networks of TransPose, with the same names and i
                    of the LSTM stage it replaces
 
 The translation heads (tran_b1 / tran_b2) are the retained TransPose LSTMs in all three.
+
+``mix_backbone`` builds a CascadeBackbone from the stages of two trained runs (ablations).
 """
 
 import torch
@@ -73,7 +75,8 @@ def build_spec(core, model_cfg, window):
             ff = solve_ff(n_in, n_out, width, layers, target)
         spec[name] = dict(n_in=n_in, n_out=n_out, core='transformer', width=width, layers=layers,
                           heads=int(m.tf_heads[i]), ff=ff, dropout=float(m.tf_dropout),
-                          input_dropout=float(m.input_dropout), window=int(window))
+                          input_dropout=float(m.input_dropout), window=int(window),
+                          positions=str(m.tf_positions), past=int(m.tf_past), future=int(m.tf_future))
     for name, width, bidirectional in (('tran_b1', m.trans_hidden[0], True), ('tran_b2', m.trans_hidden[1], False)):
         n_in, n_out = STAGE_IO[name]
         spec[name] = dict(n_in=n_in, n_out=n_out, core='lstm', width=int(width), layers=int(m.lstm_layers),
@@ -90,6 +93,33 @@ class CascadeBackbone(nn.Module):
 
     def forward(self, imu, rnn_state=None):
         return cascade(self, imu, rnn_state)
+
+
+def mix_backbone(sources, pattern):
+    """A CascadeBackbone whose pose stages come from different trained runs (the stage swap of
+    rmi/ablations.py).
+
+    sources: {letter: checkpoint dict of a run with 'spec' and 'model'}; pattern: one letter per pose
+    stage, e.g. 'TLL' = Pose-S1 of run T, Pose-S2 and Pose-S3 of run L. The two translation heads
+    come from the run that supplies Pose-S1. This is sound because every sub-network is trained on
+    its own loss and the pose stages are fed ground-truth joints with noise (train.stage_inputs =
+    gt_noise): no pose stage was fitted to the output of another one.
+    """
+    if len(pattern) != len(POSE_STAGES):
+        raise ValueError('the pattern needs one letter per pose stage, got "%s"' % pattern)
+    owner = dict(zip(POSE_STAGES, pattern))
+    for name in TRAN_STAGES:
+        owner[name] = pattern[0]
+    spec, state = {}, {}
+    for name in STAGES:
+        source = sources[owner[name]]
+        spec[name] = dict(source['spec'][name])
+        for key, value in source['model'].items():
+            if key.startswith(name + '.'):
+                state[key] = value
+    model = CascadeBackbone(spec)
+    model.load_state_dict(state)
+    return model
 
 
 def param_table(net):

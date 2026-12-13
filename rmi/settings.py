@@ -87,6 +87,11 @@ class ModelCfg:
     # feed-forward width per stage; 0 = solve it so the stage has the same parameter count as the LSTM stage
     tf_ff: List[int] = field(default_factory=lambda: [0, 0, 0])
     tf_dropout: float = 0.1
+    # Switches for the ablations of the Transformer stages (rmi/ablations.py). These defaults are the
+    # design that is compared with the LSTMs.
+    tf_positions: str = 'random'       # frame positions: 'random' start in training | 'fixed' (from frame 0) | 'none'
+    tf_past: int = -1                  # frames a frame may attend back to in every layer (-1 = no limit)
+    tf_future: int = -1                # frames it may attend ahead to in every layer (-1 = no limit, 0 = past only)
     input_dropout: float = 0.2         # TransPose applies dropout 0.2 to every sub-network input
     # retained translation heads: Trans-B1 (contact, biLSTM) and Trans-B2 (velocity, uniLSTM)
     trans_hidden: List[int] = field(default_factory=lambda: [64, 256])
@@ -151,6 +156,23 @@ class Config:
 
     def to_dict(self):
         return dataclasses.asdict(self)
+
+
+def settings_changes(saved, current, sections=('model', 'train'), ignore=()):
+    """Settings that differ between a saved settings dict (the ``config`` of a checkpoint) and another
+    one: ['model.tf_layers: [4, 4, 4] -> [2, 2, 2]', ...]. A setting that the saved dict does not have
+    yet, because it was added to the project later, counts with its default value."""
+    defaults = Config().to_dict()
+    lines = []
+    for section in sections:
+        old = dict(defaults.get(section, {}))
+        old.update((saved or {}).get(section, {}))
+        new = dict(defaults.get(section, {}))
+        new.update((current or {}).get(section, {}))
+        for key in sorted(set(old) | set(new)):
+            if key not in ignore and old.get(key) != new.get(key):
+                lines.append('%s.%s: %r -> %r' % (section, key, old.get(key), new.get(key)))
+    return lines
 
 
 def _update(obj, values, prefix=''):

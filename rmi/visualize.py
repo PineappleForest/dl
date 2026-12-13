@@ -17,6 +17,10 @@ Written to <WORK_DIR>/vis (everything is rendered off-screen, no display needed)
 Colours are fixed per backbone in every chart and video: TransPose blue, Transformer orange,
 LSTM aqua; the ground truth is gray. In the outage charts the colour stands for the input a
 backbone gets instead: complete readings dark gray, last reading held gray, GRU repair violet.
+
+``plot_ablations`` draws the charts of rmi.ablations (written to <WORK_DIR>/ablations/charts by
+runpod/06_ablations.sh): the current Transformer design orange, every trained variant in a colour
+of its own, rows put together from the stages of two runs gray.
 """
 
 import argparse
@@ -55,6 +59,14 @@ COMPLETE_COLOR = '#4d4d4d'                                                      
 OUTAGE_SERIES = (('complete', 'Complete readings', COMPLETE_COLOR), ('hold', 'Last reading held', REFERENCE),
                  ('gru', 'GRU repair', GRU_COLOR))
 OUTAGE_CURVES = ('Angular Error (deg)', 'Positional Error (cm)')                   # measures drawn against outage length
+# ablation charts: a whole backbone keeps its colour, every trained variant of a study gets one of its own (the
+# same in the bar chart and in the training curves), rows put together from the stages of two runs are gray
+ABLATION_BACKBONES = {'current': ('Current design', SERIES['transformer']),
+                      'lstm': ('LSTM in all three stages', SERIES['lstm']),
+                      'transpose': ('TransPose', SERIES['transpose'])}
+ABLATION_VARIANTS = ('#ee7fac', '#008a17', GRU_COLOR, '#f2a600')                   # by the variant's place in its study
+ABLATION_CURVES = (('pose_deg', 'Joint rotation error (deg)'), ('joint_cm', 'Joint position error (cm)'),
+                   ('leaf_cm', 'Leaf-joint position error (cm)'), ('vel_cm_s', 'Root velocity error (cm/s)'))
 RADIUS_IN = 0.042                                                                  # rounded bar end (inches)
 
 BONE_CHILD = np.array([i for i, p in enumerate(layout.SMPL_PARENTS) if p >= 0])
@@ -412,6 +424,102 @@ def plot_outage(report, out_dir):
                                          '%s: error by outage length, %s inference' % (set_name, mode),
                                          os.path.join(out_dir, 'outage_length_%s.png' % tag)))
             written += [path for path in charts if path]
+    return written
+
+
+def ablation_look(report, study):
+    """Colour and legend entry of every row of an ablation study."""
+    colors, titles = {}, {}
+    for key in study['rows']:
+        model = report['models'][key]
+        role, slot = model['role'], model.get('slot')
+        if role in ABLATION_BACKBONES:
+            titles[key], colors[key] = ABLATION_BACKBONES[role]
+        elif role == 'variant' and slot is not None and slot < len(ABLATION_VARIANTS):
+            titles[key], colors[key] = study['labels'][key], ABLATION_VARIANTS[slot]
+        else:
+            titles[key], colors[key] = ('Stages mixed' if role == 'mixed' else 'Variant'), REFERENCE
+    return colors, titles
+
+
+def plot_ablations(report, out_dir):
+    """Ablations (ablations.json of rmi.ablations). For every study, test set and mode one chart with
+    a panel per error measure and a bar per row of the study; the dashed line marks the current
+    design, so every other bar can be read against it. For every study with trained variants also
+    their validation errors per epoch."""
+    written = []
+    metrics = report['metric_names']
+    pitch, thick, panel, gap = 0.34, 0.16, 2.35, 0.4          # inches, as in plot_metrics
+    top, bottom, right = 1.15, 0.45, 0.3
+    for study_key, study in report['studies'].items():
+        labels = study['labels']
+        colors, titles = ablation_look(report, study)
+        for set_name, entry in report['test_sets'].items():
+            for mode in report['modes']:
+                names = [key for key in study['rows'] if mode in entry['results'].get(key, {})]
+                if len(names) < 2:
+                    continue
+                n = len(names)
+                reference = entry['results'].get(study['baseline'], {}).get(mode)
+                left = 0.3 + 0.085 * max(len(labels[key]) for key in names)
+                width = left + len(metrics) * panel + (len(metrics) - 1) * gap + right
+                height = top + n * pitch + bottom
+                fig = new_figure(width, height)
+                for k, metric in enumerate(metrics):
+                    ax = fig.add_axes([(left + k * (panel + gap)) / width, bottom / height, panel / width,
+                                       n * pitch / height])
+                    values = [entry['results'][key][mode]['metrics'][metric][0] for key in names]
+                    finite = [v for v in values if v == v and v > 0]
+                    xmax = 1.3 * max(finite) if finite else 1.0
+                    style_axes(ax, grid_axis='x')
+                    ax.spines['bottom'].set_visible(False)
+                    ax.set_xlim(0, xmax)
+                    ax.set_ylim(-0.5, n - 0.5)
+                    mark = reference['metrics'][metric][0] if reference else None
+                    if mark is not None and mark == mark and 0 < mark < xmax:
+                        ax.plot([mark, mark], [-0.5, n - 0.5], color=MUTED, linewidth=1.0, linestyle=(0, (2.2, 1.4)))
+                    for i, (key, value) in enumerate(zip(names, values)):
+                        y = n - 1 - i
+                        if value == value and value > 0:
+                            rounded_bar(ax, y, value, thick / pitch, RADIUS_IN * xmax / panel, RADIUS_IN / pitch,
+                                        colors[key])
+                            ax.text(value + 0.025 * xmax, y, '%.2f' % value, va='center', ha='left', fontsize=9, color=INK)
+                        else:
+                            ax.text(0.025 * xmax, y, 'n/a', va='center', ha='left', fontsize=9, color=MUTED)
+                    ax.set_yticks(range(n))
+                    ax.set_yticklabels([labels[key] for key in reversed(names)] if k == 0 else [''] * n)
+                    for tick in ax.get_yticklabels():
+                        tick.set_color(INK)
+                    ax.xaxis.set_major_locator(MaxNLocator(4))
+                    ax.set_title(metric, loc='left', fontsize=10, color=INK, pad=6)
+                heading(fig, '%s: %s (%s inference)' % (set_name, study['title'], mode),
+                        'Mean over %d motions, scored by the evaluator of the TransPose repository. Lower is better. '
+                        'The dashed line marks the current design.' % entry['sequences'])
+                handles, seen = [], set()
+                for key in names:                            # one legend entry per colour
+                    if titles[key] not in seen:
+                        seen.add(titles[key])
+                        handles.append(Patch(facecolor=colors[key], edgecolor='none', label=titles[key]))
+                legend(fig, handles, len(handles))
+                path = os.path.join(out_dir, 'ablation_%s_%s_%s.png' % (study_key, file_name(set_name), mode))
+                fig.savefig(path, dpi=150, facecolor=SURFACE)
+                plt.close(fig)
+                written.append(path)
+
+        # validation errors per epoch of the rows that are training runs of their own
+        histories = collections.OrderedDict()
+        for key in study['rows']:
+            folder = report['models'][key].get('run_dir')
+            if study_key != 'swap' and folder and os.path.isfile(os.path.join(folder, 'history.json')):
+                histories[key] = load_json(os.path.join(folder, 'history.json'))
+        if len(histories) > 1:
+            names = {key: labels[key] + (' (current design)' if key == study['baseline'] else '') for key in histories}
+            path = plot_curves(histories, names, colors, list(ABLATION_CURVES), 'val',
+                               '%s: validation during training' % study['title'],
+                               'Whole pipeline on held-out subjects, every stage fed by the previous one.',
+                               os.path.join(out_dir, 'ablation_%s_training.png' % study_key))
+            if path:
+                written.append(path)
     return written
 
 

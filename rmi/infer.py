@@ -1,5 +1,5 @@
 """Loading trained backbones and running them through TransPose's own inference code.
-Shared by rmi.evaluate, rmi.evaluate_outage and rmi.visualize."""
+Shared by rmi.evaluate, rmi.evaluate_outage, rmi.ablations and rmi.visualize."""
 
 import collections
 import os
@@ -73,6 +73,16 @@ def load_test_set(path, max_seqs=0, max_frames=0):
     return seqs
 
 
+def checkpoint_file(path, checkpoint='best'):
+    """The checkpoint file of a run folder: <checkpoint>.pt, or the other one of best / last when it
+    is missing. None when the folder has neither."""
+    for name in (checkpoint, 'last' if checkpoint == 'best' else 'best'):
+        file = os.path.join(path, '%s.pt' % name)
+        if os.path.isfile(file):
+            return file
+    return None
+
+
 def load_model(tp, name, path, checkpoint, device):
     """Loads a trained backbone and returns a dict with ``net``: an object with TransPose's
     ``forward_offline`` / ``forward_online`` / ``reset`` (the repository's network class itself for
@@ -82,7 +92,7 @@ def load_model(tp, name, path, checkpoint, device):
         net.eval()
         return {'name': name, 'kind': 'official', 'label': OFFICIAL_LABEL if name == 'official' else name,
                 'net': net, 'params': param_table(net), 'source': path, 'config': None, 'epoch': None,
-                'trained_epochs': None, 'best': None}
+                'trained_epochs': None, 'best': None, 'spec': None}
     used = checkpoint
     file = os.path.join(path, '%s.pt' % used)
     if not os.path.isfile(file):
@@ -109,7 +119,7 @@ def load_model(tp, name, path, checkpoint, device):
     label = layout.BACKBONE_LABELS[kind] if name == kind else name
     return {'name': name, 'kind': kind, 'label': label, 'net': net, 'params': params, 'source': file,
             'config': ckpt.get('config'), 'epoch': ckpt.get('epoch'), 'trained_epochs': len(ckpt.get('history', [])),
-            'best': ckpt.get('best')}
+            'best': ckpt.get('best'), 'spec': ckpt.get('spec')}
 
 
 def load_gru(path, checkpoint, device):
