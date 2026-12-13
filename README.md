@@ -159,6 +159,29 @@ Set in [runpod/env.sh](runpod/env.sh); export a variable before running to overr
 | `$WORK_DIR/ablations/runs/<variant>/` | The trained variants: checkpoints, `history.json`, `params.json`. The log of the command is `$WORK_DIR/ablations/ablations.log`. |
 | `$WORK_DIR/ablations/mesh_videos/` | Body-surface videos of the main run, made by `06_ablations.sh`: ground truth, TransPose and Transformer side by side, red where a body is away from the ground truth (`mesh_<test set>_<n>.mp4`), one picture per video (`.png`) and `mesh_videos.json` with the mesh error of every model per clip. `05b_mesh_videos.sh` writes the same files to `$WORK_DIR/vis`. |
 
+## The models in pictures
+
+Every backbone is the same chain of five sub-networks. The three backbones differ only in what is
+inside the three pose stages.
+
+![The five sub-networks of every backbone](docs/model_pipeline.png)
+
+One pose stage, built with LSTM layers (TransPose and the LSTM backbone) and with Transformer
+layers (the Transformer backbone), and the sizes of the three stages:
+
+![One pose stage as an LSTM and as a Transformer](docs/model_stages.png)
+
+The GRU repair sits in front of a backbone and fills in the readings of a silent sensor:
+
+![The GRU that repairs a silent sensor](docs/model_gru_repair.png)
+
+[docs/gru_repair.md](docs/gru_repair.md) explains this drawing piece by piece, and the GRU repair
+as a whole: its inputs, the network, the training, what is measured and its limits.
+
+Each drawing is in [docs/](docs) twice: as `.svg` (sharp at any size, for PowerPoint, Word or a
+drawing program) and as `.png` (1920 pixels wide, for Google Slides, LaTeX and everything else).
+The `.png` is a picture of the `.svg`: after a change to an `.svg`, make the `.png` again.
+
 ## What is the same for the three backbones, and what differs
 
 The same, from one settings file ([configs/default.json](configs/default.json)):
@@ -213,7 +236,7 @@ Pass the same `--set` to the later scripts too, or better, put the change in the
   silent sensor held at its last reading, the mask and the gap age. The GRU is causal and changes
   only the missing readings. Outages grow from 100 ms to 500 ms during the first half of training.
   It is one network for all three backbones, trained on the sensor readings alone (the sensor-only
-  stage of the proposal).
+  stage of the proposal). Explained in full in [docs/gru_repair.md](docs/gru_repair.md).
 - **Sensor outages** ([rmi/evaluate_outage.py](rmi/evaluate_outage.py)): every test motion gets
   outages the way the GRU saw them in training (3 per 200 frames, 6-30 frames long, one of the four
   limb sensors at a time), at the same places for every backbone. Each backbone then runs on three

@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 596" width="960" height="596" role="img" font-family="'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<title>One pose stage as an LSTM and as a Transformer</title>
+<desc>Both kinds of stage have the same wrapper: input, a linear layer, the sequence core, a linear layer, output. The LSTM core is two bidirectional LSTM layers. The Transformer core is four encoder layers, each with self-attention and a feed-forward block. A table gives the sizes of the three pose stages.</desc>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1.5 1.5L8.5 5L1.5 8.5" fill="none" stroke="#5F5E5A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>
+</defs>
+<rect width="960" height="596" fill="#ffffff"/>
+
+<text x="24" y="38"><tspan font-size="15" font-weight="600" fill="#085041">LSTM stage</tspan><tspan font-size="13" fill="#5F5E5A" dx="10">in the TransPose and LSTM backbones</tspan></text>
+<rect x="322" y="50" width="316" height="96" rx="10" fill="none" stroke="#0F6E56" stroke-width="1" stroke-dasharray="4 3"/>
+<g fill="none" stroke="#5F5E5A" stroke-width="1.25">
+<path d="M124 98H151" marker-end="url(#arrow)"/>
+<path d="M293 98H336" marker-end="url(#arrow)"/>
+<path d="M468 98H490" marker-end="url(#arrow)"/>
+<path d="M622 98H665" marker-end="url(#arrow)"/>
+<path d="M807 98H834" marker-end="url(#arrow)"/>
+</g>
+<g fill="#ffffff" stroke="#5F5E5A" stroke-width="1">
+<rect x="24" y="60" width="100" height="76" rx="8"/>
+<rect x="153" y="60" width="140" height="76" rx="8"/>
+<rect x="667" y="60" width="140" height="76" rx="8"/>
+<rect x="836" y="60" width="100" height="76" rx="8"/>
+</g>
+<g fill="#E1F5EE" stroke="#0F6E56" stroke-width="1">
+<rect x="338" y="60" width="130" height="76" rx="8"/>
+<rect x="492" y="60" width="130" height="76" rx="8"/>
+</g>
+<g text-anchor="middle" font-size="15" font-weight="600" fill="#2C2C2A">
+<text x="74" y="87">Input</text>
+<text x="223" y="94">Linear, ReLU</text>
+<text x="737" y="94">Linear</text>
+<text x="886" y="94">Output</text>
+</g>
+<g text-anchor="middle" font-size="13" fill="#5F5E5A">
+<text x="74" y="107">per frame</text>
+<text x="74" y="124">dropout 0.2</text>
+<text x="223" y="114">to width h</text>
+<text x="737" y="114">2h → output</text>
+<text x="886" y="114">per frame</text>
+</g>
+<g text-anchor="middle" font-size="15" font-weight="600" fill="#085041">
+<text x="403" y="87">LSTM layer 1</text>
+<text x="557" y="87">LSTM layer 2</text>
+</g>
+<g text-anchor="middle" font-size="13" fill="#0F6E56">
+<text x="403" y="107">h units</text>
+<text x="403" y="124">each direction</text>
+<text x="557" y="107">h units</text>
+<text x="557" y="124">each direction</text>
+</g>
+<text x="480" y="168" text-anchor="middle" font-size="13" fill="#0F6E56">The dashed frame is the core. It reads the frames in order, forwards and backwards, and carries a memory along.</text>
+
+<text x="24" y="228"><tspan font-size="15" font-weight="600" fill="#712B13">Transformer stage</tspan><tspan font-size="13" fill="#5F5E5A" dx="10">in the Transformer backbone</tspan></text>
+<text x="638" y="232" text-anchor="end" font-size="15" font-weight="600" fill="#712B13">× 4</text>
+<rect x="322" y="240" width="316" height="96" rx="10" fill="none" stroke="#993C1D" stroke-width="1" stroke-dasharray="4 3"/>
+<g fill="none" stroke="#5F5E5A" stroke-width="1.25">
+<path d="M124 288H151" marker-end="url(#arrow)"/>
+<path d="M293 288H336" marker-end="url(#arrow)"/>
+<path d="M468 288H490" marker-end="url(#arrow)"/>
+<path d="M622 288H665" marker-end="url(#arrow)"/>
+<path d="M807 288H834" marker-end="url(#arrow)"/>
+</g>
+<g fill="#ffffff" stroke="#5F5E5A" stroke-width="1">
+<rect x="24" y="250" width="100" height="76" rx="8"/>
+<rect x="153" y="250" width="140" height="76" rx="8"/>
+<rect x="667" y="250" width="140" height="76" rx="8"/>
+<rect x="836" y="250" width="100" height="76" rx="8"/>
+</g>
+<g fill="#FAECE7" stroke="#993C1D" stroke-width="1">
+<rect x="338" y="250" width="130" height="76" rx="8"/>
+<rect x="492" y="250" width="130" height="76" rx="8"/>
+</g>
+<g text-anchor="middle" font-size="15" font-weight="600" fill="#2C2C2A">
+<text x="74" y="277">Input</text>
+<text x="223" y="277">Linear</text>
+<text x="737" y="277">Linear</text>
+<text x="886" y="284">Output</text>
+</g>
+<g text-anchor="middle" font-size="13" fill="#5F5E5A">
+<text x="74" y="297">per frame</text>
+<text x="74" y="314">dropout 0.2</text>
+<text x="223" y="297">to width d</text>
+<text x="223" y="314">+ frame positions</text>
+<text x="737" y="297">after a LayerNorm</text>
+<text x="737" y="314">d → output</text>
+<text x="886" y="304">per frame</text>
+</g>
+<g text-anchor="middle" font-size="15" font-weight="600" fill="#712B13">
+<text x="403" y="277">Self-attention</text>
+<text x="557" y="277">Feed-forward</text>
+</g>
+<g text-anchor="middle" font-size="13" fill="#993C1D">
+<text x="403" y="297">4 heads</text>
+<text x="403" y="314">sees every frame</text>
+<text x="557" y="297">d → ff → d</text>
+<text x="557" y="314">GELU</text>
+</g>
+<g text-anchor="middle" font-size="13" fill="#993C1D">
+<text x="480" y="358">The dashed frame is one layer. The core is 4 such layers in a row.</text>
+<text x="480" y="376">Every frame looks at all frames of its window (200 frames) at once.</text>
+<text x="480" y="394">Each of the two blocks starts with a LayerNorm and has a skip connection around it. Dropout inside: 0.1.</text>
+</g>
+
+<path d="M24 456H936" fill="none" stroke="#B4B2A9" stroke-width="1"/>
+<g font-size="13" font-weight="600" fill="#2C2C2A">
+<text x="24" y="446">The three pose stages</text>
+<text x="500" y="446" text-anchor="middle">Pose-S1</text>
+<text x="680" y="446" text-anchor="middle">Pose-S2</text>
+<text x="850" y="446" text-anchor="middle">Pose-S3</text>
+</g>
+<g font-size="13" fill="#444441">
+<text x="24" y="478">Numbers per frame, in → out</text>
+<text x="24" y="500">Width h of the LSTM, d of the Transformer</text>
+<text x="24" y="522">Feed-forward width ff</text>
+<text x="24" y="544">Weights, LSTM / Transformer</text>
+</g>
+<g font-size="13" fill="#444441" text-anchor="middle">
+<text x="500" y="478">72 → 15</text>
+<text x="680" y="478">87 → 69</text>
+<text x="850" y="478">141 → 90</text>
+<text x="500" y="500">256</text>
+<text x="680" y="500">64</text>
+<text x="850" y="500">128</text>
+<text x="500" y="522">768</text>
+<text x="680" y="522">198</text>
+<text x="850" y="522">393</text>
+<text x="500" y="544">2,656,015 / 2,656,783</text>
+<text x="680" y="544">180,421 / 180,253</text>
+<text x="850" y="544">700,762 / 700,798</text>
+</g>
+<text x="24" y="572" font-size="13" fill="#5F5E5A">With the two translation heads (1,261,573 weights, the same in every backbone), a whole backbone has 4,798,771 / 4,799,407 weights.</text>
+</svg>

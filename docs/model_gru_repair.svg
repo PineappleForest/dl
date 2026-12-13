@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 484" width="960" height="484" role="img" font-family="'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<title>The GRU that repairs a silent sensor</title>
+<desc>The GRU receives the 72 readings with the silent sensor held at its last value, the gap age and a mask of which sensors reported. A linear layer turns its state into 54 corrections. They are added to the held readings, real readings pass unchanged, and the repaired 72 numbers go to the backbone.</desc>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1.5 1.5L8.5 5L1.5 8.5" fill="none" stroke="#5F5E5A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>
+</defs>
+<rect width="960" height="484" fill="#ffffff"/>
+
+<g fill="none" stroke="#5F5E5A" stroke-width="1.25">
+<path d="M214 110H242" marker-end="url(#arrow)"/>
+<path d="M214 198H242" marker-end="url(#arrow)"/>
+<path d="M214 286H242" marker-end="url(#arrow)"/>
+<path d="M384 198H412" marker-end="url(#arrow)"/>
+<path d="M534 198H562" marker-end="url(#arrow)"/>
+<path d="M744 198H772" marker-end="url(#arrow)"/>
+<path d="M119 72V40H654V144" marker-end="url(#arrow)"/>
+<path d="M119 324V358H654V252" marker-end="url(#arrow)"/>
+</g>
+<g font-size="13" fill="#5F5E5A" text-anchor="middle">
+<text x="386" y="30">The held readings, to be corrected</text>
+<text x="386" y="378">The mask, to pick the readings that are missing</text>
+</g>
+
+<g fill="#ffffff" stroke="#5F5E5A" stroke-width="1">
+<rect x="24" y="72" width="190" height="76" rx="8"/>
+<rect x="24" y="160" width="190" height="76" rx="8"/>
+<rect x="24" y="248" width="190" height="76" rx="8"/>
+</g>
+<g text-anchor="middle" font-size="15" font-weight="600" fill="#2C2C2A">
+<text x="119" y="99">Held readings</text>
+<text x="119" y="187">Gap age</text>
+<text x="119" y="275">Mask</text>
+</g>
+<g text-anchor="middle" font-size="13" fill="#5F5E5A">
+<text x="119" y="119">72 numbers</text>
+<text x="119" y="136">silent sensor repeated</text>
+<text x="119" y="207">6 numbers</text>
+<text x="119" y="224">frames since last reading</text>
+<text x="119" y="295">6 numbers</text>
+<text x="119" y="312">1 = sensor reported</text>
+</g>
+
+<g fill="#EEEDFE" stroke="#534AB7" stroke-width="1">
+<rect x="244" y="72" width="140" height="252" rx="8"/>
+<rect x="414" y="160" width="120" height="76" rx="8"/>
+</g>
+<g text-anchor="middle" font-size="15" font-weight="600" fill="#3C3489">
+<text x="314" y="187">GRU</text>
+<text x="474" y="187">Linear</text>
+</g>
+<g text-anchor="middle" font-size="13" fill="#534AB7">
+<text x="314" y="207">2 layers × 128 units</text>
+<text x="314" y="224">sees only the past</text>
+<text x="474" y="207">128 → 54</text>
+<text x="474" y="224">corrections</text>
+</g>
+
+<rect x="564" y="146" width="180" height="104" rx="8" fill="#F2F2F2" stroke="#5F5E5A" stroke-width="1" stroke-dasharray="4 3"/>
+<text x="654" y="179" text-anchor="middle" font-size="15" font-weight="600" fill="#2C2C2A">Fill the gap</text>
+<g text-anchor="middle" font-size="13" fill="#5F5E5A">
+<text x="654" y="199">held reading + correction</text>
+<text x="654" y="216">for the silent sensor,</text>
+<text x="654" y="233">real readings as sent</text>
+</g>
+
+<rect x="774" y="160" width="162" height="76" rx="8" fill="#ffffff" stroke="#5F5E5A" stroke-width="1"/>
+<text x="855" y="187" text-anchor="middle" font-size="15" font-weight="600" fill="#2C2C2A">Repaired readings</text>
+<g text-anchor="middle" font-size="13" fill="#5F5E5A">
+<text x="855" y="207">72 numbers</text>
+<text x="855" y="224">to the backbone</text>
+</g>
+
+<rect x="24" y="406" width="14" height="14" rx="3" fill="#EEEDFE" stroke="#534AB7" stroke-width="1"/>
+<rect x="24" y="448" width="14" height="14" rx="3" fill="#F2F2F2" stroke="#5F5E5A" stroke-width="1" stroke-dasharray="3 2"/>
+<g font-size="13" fill="#444441">
+<text x="48" y="418">Trained, 188,214 weights. The 54 corrections are 3 for the acceleration and 6 for the orientation of each of the 6 sensors.</text>
+<text x="48" y="436">The last layer starts at zero, so an untrained GRU equals holding the last reading.</text>
+<text x="48" y="460">Fixed arithmetic, nothing is trained. A corrected orientation is mapped back to a valid rotation.</text>
+</g>
+</svg>
