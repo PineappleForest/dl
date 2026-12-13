@@ -80,10 +80,11 @@ echo "== AMASS =="
 count_motions() {
   (find -L "$1" \( -name '*_poses.npz' -o -name '*_stageii.npz' \) 2>/dev/null || true) | wc -l
 }
-# name of the folder an archive unpacks to (taken from its first entry); empty when it cannot be told
+# name of the folder an archive unpacks to (taken from its first entry that lies in a folder, so a
+# LICENSE.txt at the top of the archive does not count); empty when it cannot be told
 archive_top_folder() {
   local first
-  first="$( (tar -tf "$1" 2>/dev/null || true) | head -n 1)"
+  first="$( (tar -tf "$1" 2>/dev/null || true) | grep -m 1 / || true)"
   first="${first#./}"
   first="${first%%/*}"
   if [ "$first" = "." ]; then first=""; fi
@@ -130,12 +131,14 @@ if [ -n "$archives" ]; then
     echo "extracting $name ..."
     mkdir -p "$notes"
     : > "$notes/$name.started"
-    if ! tar -xf "$archive" -C "$AMASS_DIR"; then
+    # The owner, permissions and dates stored in the archive are not restored. A network volume
+    # refuses to change a file's owner, and tar then reports a failure although the files are fine.
+    if ! tar --no-same-owner --no-same-permissions -m -xf "$archive" -C "$AMASS_DIR"; then
       echo
-      echo "Extracting $archive failed; tar's message is above."
-      echo "  'No space left on device': the volume is full - free some space or enlarge the volume."
-      echo "  'Unexpected EOF' or 'ends unexpectedly': the download of this archive is incomplete - download it again."
-      echo "Then run this script again; it starts again with this archive."
+      echo "Extracting $archive failed; tar's own messages are above. The usual causes:"
+      echo "  'No space left on device'                the volume is full - free some space or enlarge the volume"
+      echo "  'Unexpected EOF' / 'ends unexpectedly'   the download of this archive is incomplete - download it again"
+      echo "Run this script again afterwards; it starts again with this archive."
       exit 1
     fi
     : > "$notes/$name.done"
