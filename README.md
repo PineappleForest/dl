@@ -50,8 +50,12 @@ tmux new -s rmi 'bash runpod/run_all.sh'      # the real run; safe to restart, i
    differently from their archives. Motion files must be the SMPL+H ones (`..._poses.npz`).
 2. **The SMPL body model**, which has to be downloaded by hand (licence): register at
    <https://smpl.is.tue.mpg.de>, download "SMPL for Python" version 1.0.0, and copy
-   `smpl/models/basicmodel_m_lbs_10_207_0_v1.0.0.pkl` to `/workspace/smpl/`.
-   The setup script stops with these instructions until the file is there.
+   `smpl/models/basicmodel_m_lbs_10_207_0_v1.0.0.pkl` to `/workspace/smpl/` on the pod, or into
+   the `smpl/` folder of this project on the pod. The setup script stops with these instructions
+   until the file is there.
+   Do not push the file to a public repository: the SMPL licence forbids redistributing it, which
+   is why `.gitignore` excludes `*.pkl`. Copy it to the pod directly instead (the upload button in
+   JupyterLab, `runpodctl send`, or `scp`).
    The SMPL+H model that ships with AMASS is a different model and does not work.
 
 ### Paths
@@ -61,7 +65,7 @@ Set in [runpod/env.sh](runpod/env.sh); export a variable before running to overr
 | Variable | Default | Meaning |
 |---|---|---|
 | `AMASS_DIR` | `/workspace/AMASS` | extracted AMASS datasets |
-| `SMPL_FILE` | `/workspace/smpl/basicmodel_m_lbs_10_207_0_v1.0.0.pkl` | official SMPL model (male) |
+| `SMPL_FILE` | `/workspace/smpl/basicmodel_m_lbs_10_207_0_v1.0.0.pkl` | official SMPL model (male); if it is not there, `smpl/` in this project is used |
 | `TRANSPOSE_DIR` | `/workspace/TransPose` | where the repository is cloned |
 | `WORK_DIR` | `/workspace/rmi_work` | everything this project writes |
 | `CONFIG` | `configs/default.json` | settings file |

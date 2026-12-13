@@ -7,7 +7,14 @@ export PROJECT_DIR
 
 export WORKSPACE="${WORKSPACE:-/workspace}"                      # the RunPod volume
 export AMASS_DIR="${AMASS_DIR:-$WORKSPACE/AMASS}"                # folder that holds the AMASS dataset folders
-export SMPL_FILE="${SMPL_FILE:-$WORKSPACE/smpl/basicmodel_m_lbs_10_207_0_v1.0.0.pkl}"   # official SMPL model (male)
+# official SMPL model (male): on the volume, or else in this project's own smpl/ folder
+if [ -z "${SMPL_FILE:-}" ]; then
+  SMPL_FILE="$WORKSPACE/smpl/basicmodel_m_lbs_10_207_0_v1.0.0.pkl"
+  if [ ! -f "$SMPL_FILE" ] && [ -f "$PROJECT_DIR/smpl/basicmodel_m_lbs_10_207_0_v1.0.0.pkl" ]; then
+    SMPL_FILE="$PROJECT_DIR/smpl/basicmodel_m_lbs_10_207_0_v1.0.0.pkl"
+  fi
+fi
+export SMPL_FILE
 export TRANSPOSE_DIR="${TRANSPOSE_DIR:-$WORKSPACE/TransPose}"    # where 00_setup.sh clones the TransPose repository
 export WORK_DIR="${WORK_DIR:-$WORKSPACE/rmi_work}"               # processed data, checkpoints, results, videos
 export CONFIG="${CONFIG:-$PROJECT_DIR/configs/default.json}"     # settings shared by all scripts
