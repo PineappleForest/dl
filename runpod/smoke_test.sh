@@ -13,6 +13,7 @@ bash "$DIR/01_preprocess.sh"
 bash "$DIR/02_train_backbones.sh"
 bash "$DIR/03_train_gru.sh"
 bash "$DIR/04_evaluate.sh" --max-seqs 2 --max-frames 400
+bash "$DIR/04b_evaluate_outages.sh" --max-seqs 2 --max-frames 400
 bash "$DIR/05_visualize.sh" --num-seqs 1 --frames 120
 
 echo

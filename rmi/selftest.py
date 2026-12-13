@@ -14,7 +14,9 @@ import traceback
 
 import torch
 
-from . import layout, tp_bridge
+from . import evaluate_outage, layout, tp_bridge
+from .evaluate import Scorer
+from .infer import predict
 from .losses import velocity_loss
 from .models import (POSE_STAGES, STAGES, CascadeBackbone, GRURepair, build_spec, cascade, check_transformer_formula,
                      param_table, run_stage)
@@ -218,6 +220,63 @@ def check_outage(ctx):
     return 'outage masks, hold-last fill and GRU repair'
 
 
+def check_outage_eval(ctx):
+    """The outage evaluation on one synthetic motion, with an untrained GRU and an untrained backbone."""
+    tp, cfg = ctx['tp'], ctx['cfg']
+    gcfg = cfg.gru
+    gap_min, gap_max = int(gcfg.gap_min), int(gcfg.gap_max)
+    # two full windows and a tail that is long enough for an outage of its own
+    rot, tran, shape = synthetic_motion(frames=2 * int(gcfg.seq_len) + gap_max + 40, seed=5)
+    x = sequence_data(tp, ctx['body'], SensorVertices(ctx['body'], torch.device('cpu')), rot, tran, shape,
+                      cfg.data)['feat'][:, layout.IMU].contiguous()
+    frames = x.shape[0]
+    valid, plan = evaluate_outage.outage_plan(frames, torch.Generator().manual_seed(7), gcfg, 30)
+    gap = plan['gap']
+    assert valid.shape == (frames, layout.N_SENSORS) and valid[0].min() == 1, 'the first frame must be reported'
+    assert (1 - valid).sum(dim=1).max() <= 1, 'one silent sensor at a time'
+    silent = {s for s in range(layout.N_SENSORS) if valid[:, s].min() < 0.5}
+    assert silent <= {int(s) for s in gcfg.sensors}, 'a sensor outside gru.sensors is silent'
+    assert plan['outages'] >= 2 and int(gap.sum()) == int((valid < 0.5).sum()), 'outages of the plan'
+    lengths = plan['length'][gap]
+    assert int(lengths.min()) >= gap_min and int(lengths.max()) <= gap_max, 'outage lengths'
+    assert bool(plan['recovery'].any()) and not bool((gap & plan['recovery']).any()), 'frames after an outage'
+    bins = evaluate_outage.length_bins(gap_min, gap_max)
+    assert bins[0][0] == gap_min and bins[-1][1] == gap_max, 'outage length ranges'
+    groups = evaluate_outage.frame_groups(plan, bins, [int(s) for s in gcfg.sensors])
+    by_length = sum(int(selector.sum()) for key, selector in groups if key.startswith('length_'))
+    by_sensor = sum(int(selector.sum()) for key, selector in groups if key.startswith('sensor_'))
+    assert by_length == by_sensor == int(gap.sum()), 'every outage frame belongs to one length range and one sensor'
+
+    gru = GRURepair(int(gcfg.hidden), int(gcfg.layers)).eval()
+    inputs, readings = evaluate_outage.build_inputs(x, valid, gru, torch.device('cpu'))
+    assert list(inputs) == list(evaluate_outage.VARIANTS) and torch.equal(inputs['complete'], x)
+    reported = valid[:, layout.SENSOR_OF_FEATURE] > 0.5
+    assert torch.equal(inputs['hold'][reported], x[reported]), 'readings of a reporting sensor must not change'
+    assert (inputs['gru'] - inputs['hold']).abs().max() < 1e-4, 'an untrained GRU must reproduce the hold-last fill'
+    assert readings['count'] == int(gap.sum()) and readings['hold'][1] > 0, 'errors of the hidden readings'
+
+    scorer = Scorer(tp, torch.device('cpu'))
+    model = CascadeBackbone(build_spec('lstm', cfg.model, window=cfg.train.seq_lens[0])).eval()
+    shell = tp_bridge.wrap_for_repo(tp, model)
+    result = {}
+    for version in evaluate_outage.VARIANTS:
+        pose, _ = predict(shell, inputs[version], 'offline')
+        scores = evaluate_outage.score_groups(scorer, pose, rot, groups)
+        assert all(key in scores for key in evaluate_outage.GROUPS), 'a set of frames was not scored'
+        for key, (errors, count) in scores.items():
+            assert errors.shape == (5, 2) and bool(torch.isfinite(errors[:4, 0]).all()) and count >= 4, key
+        result[version] = {'groups': {
+            key: evaluate_outage.summarise([scores[key]], layout.REPO_METRICS if key == 'all'
+                                           else evaluate_outage.POSE_METRICS) for key in evaluate_outage.GROUPS}}
+    assert list(result['hold']['groups']['all']['metrics']) == layout.REPO_METRICS
+    assert result['hold']['groups']['gap']['frames'] == int(gap.sum())
+    share = evaluate_outage.removed_percent(result, layout.REPO_METRICS[1])
+    assert share is None or share == share
+    assert evaluate_outage.one_line(result['gru']).startswith('inside outages')
+    return '%d outages in %d frames; complete, held and repaired input scored by TransPose\'s evaluator' % (
+        plan['outages'], frames)
+
+
 CHECKS = [('SMPL body model', check_body_model),
           ('rotation helpers', check_rotations),
           ('batched sub-network forward', check_stage),
@@ -226,7 +285,8 @@ CHECKS = [('SMPL body model', check_body_model),
           ('training targets', check_targets),
           ('inference of the wrapped backbones', check_wrapped),
           ('training step', check_training),
-          ('sensor outages and GRU', check_outage)]
+          ('sensor outages and GRU', check_outage),
+          ('outage evaluation', check_outage_eval)]
 
 
 def main():

@@ -8,11 +8,15 @@ Written to <WORK_DIR>/vis (everything is rendered off-screen, no display needed)
     training_validation.png           validation errors per epoch
     training_loss.png                 training loss of each sub-network per epoch
     gru_repair.png                    GRU repair vs. holding the last reading, by outage age
+    outage_<test set>_<mode>.png      pose errors inside sensor outages: complete readings, last reading
+                                      held, GRU repair - for every backbone
+    outage_length_<test set>_<mode>.png   the same, against the length of the outage
     motion_<test set>_<n>.mp4         ground truth | TransPose | Transformer | LSTM, side by side
     trajectory_<test set>_<n>.png     root trajectory seen from above
 
 Colours are fixed per backbone in every chart and video: TransPose blue, Transformer orange,
-LSTM aqua; the ground truth is gray.
+LSTM aqua; the ground truth is gray. In the outage charts the colour stands for the input a
+backbone gets instead: complete readings dark gray, last reading held gray, GRU repair violet.
 """
 
 import argparse
@@ -46,6 +50,11 @@ EXTRA_SERIES = ['#f2a600', '#ee7fac', '#008a17', '#ec4647']                     
 REFERENCE = '#8c8c8c'                                                              # ground truth / baseline
 GHOST = '#c9c9c9'                                                                  # ground truth drawn behind a model
 GRU_COLOR = '#6a4ce2'
+COMPLETE_COLOR = '#4d4d4d'                                                         # a backbone fed complete readings
+# the inputs of the outage evaluation: (key in outage.json, name, colour), in the order they are drawn
+OUTAGE_SERIES = (('complete', 'Complete readings', COMPLETE_COLOR), ('hold', 'Last reading held', REFERENCE),
+                 ('gru', 'GRU repair', GRU_COLOR))
+OUTAGE_CURVES = ('Angular Error (deg)', 'Positional Error (cm)')                   # measures drawn against outage length
 RADIUS_IN = 0.042                                                                  # rounded bar end (inches)
 
 BONE_CHILD = np.array([i for i, p in enumerate(layout.SMPL_PARENTS) if p >= 0])
@@ -268,6 +277,142 @@ def plot_gru(report, out_dir):
     fig.savefig(path, dpi=150, facecolor=SURFACE)
     plt.close(fig)
     return [path]
+
+
+def outage_mean(result, version, group, metric):
+    """Mean of one error measure in an entry of outage.json, or None when it is missing."""
+    item = result.get(version, {}).get('groups', {}).get(group)
+    if not item:
+        return None
+    value = item['metrics'][metric][0]
+    return value if value == value else None
+
+
+def plot_outage_bars(report, entry, results, labels, title, path):
+    """Errors inside outages. Small multiples: one panel per error measure; for every backbone one
+    bar per input (complete readings, last reading held, GRU repair)."""
+    names = list(results)
+    metrics = report['pose_metrics']
+    titles = report.get('variants', {})
+    series = [s for s in OUTAGE_SERIES
+              if any(outage_mean(results[name], s[0], 'gap', metric) is not None for name in names for metric in metrics)]
+    if not series:
+        return None
+    n, per = len(names), len(series)
+    thick, step, panel, gap = 0.16, 0.22, 2.35, 0.4          # inches
+    pitch = per * step + 0.2                                  # height of one backbone's group of bars
+    top, bottom, right = 1.15, 0.45, 0.3
+    left = 0.3 + 0.085 * max(len(labels[name]) for name in names)
+    width = left + len(metrics) * panel + (len(metrics) - 1) * gap + right
+    height = top + n * pitch + bottom
+    fig = new_figure(width, height)
+    for k, metric in enumerate(metrics):
+        ax = fig.add_axes([(left + k * (panel + gap)) / width, bottom / height, panel / width, n * pitch / height])
+        values = {(name, key): outage_mean(results[name], key, 'gap', metric) for name in names for key, _, _ in series}
+        finite = [v for v in values.values() if v is not None and v > 0]
+        xmax = 1.3 * max(finite) if finite else 1.0
+        style_axes(ax, grid_axis='x')
+        ax.spines['bottom'].set_visible(False)
+        ax.set_xlim(0, xmax)
+        ax.set_ylim(-0.5, n - 0.5)
+        for i, name in enumerate(names):
+            for j, (key, _, color) in enumerate(series):
+                y = n - 1 - i + ((per - 1) / 2.0 - j) * step / pitch
+                value = values[(name, key)]
+                if value is not None and value > 0:
+                    rounded_bar(ax, y, value, thick / pitch, RADIUS_IN * xmax / panel, RADIUS_IN / pitch, color)
+                    ax.text(value + 0.025 * xmax, y, '%.2f' % value, va='center', ha='left', fontsize=8.5, color=INK)
+                else:
+                    ax.text(0.025 * xmax, y, 'n/a', va='center', ha='left', fontsize=8.5, color=MUTED)
+        ax.set_yticks(range(n))
+        ax.set_yticklabels([labels[name] for name in reversed(names)] if k == 0 else [''] * n)
+        for tick in ax.get_yticklabels():
+            tick.set_color(INK)
+        ax.xaxis.set_major_locator(MaxNLocator(4))
+        ax.set_title(metric, loc='left', fontsize=10, color=INK, pad=6)
+    scenario = report['scenario']
+    fps = float(scenario['fps'])
+    heading(fig, title, 'Frames inside an outage (one sensor silent for %.0f-%.0f ms). Mean over %d motions, scored by '
+                        'the evaluator of the TransPose repository. Lower is better.'
+            % (1000.0 * scenario['gap_frames'][0] / fps, 1000.0 * scenario['gap_frames'][1] / fps, entry['sequences']))
+    legend(fig, [Patch(facecolor=color, edgecolor='none', label=titles.get(key, text)) for key, text, color in series],
+           per)
+    fig.savefig(path, dpi=150, facecolor=SURFACE)
+    plt.close(fig)
+    return path
+
+
+def plot_outage_curves(report, results, labels, title, path):
+    """Errors inside outages against the length of the outage. Rows: error measures; columns:
+    backbones; one line per input. The panels of a row share their vertical scale."""
+    names = list(results)
+    titles = report.get('variants', {})
+    fps = float(report['scenario']['fps'])
+    centres = [1000.0 * (first + last) / 2.0 / fps for first, last in report['length_bins']]
+    measures = [metric for metric in OUTAGE_CURVES if metric in report['pose_metrics']]
+    curves = {}
+    for metric in measures:
+        for name in names:
+            for key, _, _ in OUTAGE_SERIES:
+                items = results[name].get(key, {}).get('by_length', [])
+                points = [(x, item['metrics'][metric][0]) for x, item in zip(centres, items) if item]
+                curves[(metric, name, key)] = [(x, y) for x, y in points if y == y]
+    if not any(curves.values()):
+        return None
+    n, rows = len(names), len(measures)
+    width, height = max(7.5, 3.5 * n + 0.8), 1.3 + 2.2 * rows + 0.55
+    fig = new_figure(width, height)
+    for r, metric in enumerate(measures):
+        ceiling = max([y for (m, _, _), points in curves.items() if m == metric for _, y in points] + [1e-6])
+        for c, name in enumerate(names):
+            ax = fig.add_subplot(rows, n, r * n + c + 1)
+            style_axes(ax, grid_axis='y')
+            for key, _, color in OUTAGE_SERIES:
+                points = curves[(metric, name, key)]
+                if points:
+                    xs, ys = zip(*points)
+                    ax.plot(xs, ys, color=color, linewidth=2.0, linestyle=(0, (2.2, 1.4)) if key == 'complete' else '-',
+                            marker='o', markersize=5, markeredgecolor=SURFACE, markeredgewidth=1.0)
+            ax.set_ylim(0, 1.12 * ceiling)
+            ax.xaxis.set_major_locator(MaxNLocator(5))
+            if c > 0:
+                ax.tick_params(labelleft=False)
+            else:
+                ax.set_ylabel(metric, fontsize=9, color=MUTED)
+            if r == 0:
+                ax.set_title(labels[name], loc='left', fontsize=10, color=INK, pad=6)
+            if r == rows - 1:
+                ax.set_xlabel('length of the outage (ms)', fontsize=9, color=MUTED)
+    fig.subplots_adjust(left=0.7 / width, right=1.0 - 0.2 / width, top=1.0 - 1.3 / height, bottom=0.5 / height,
+                        wspace=0.12, hspace=0.3)
+    heading(fig, title, 'Frames inside an outage, grouped by the length of the outage. Lower is better.')
+    legend(fig, [Line2D([0], [0], color=color, linewidth=2.0, linestyle=(0, (2.2, 1.4)) if key == 'complete' else '-',
+                        label=titles.get(key, text)) for key, text, color in OUTAGE_SERIES],
+           len(OUTAGE_SERIES), below=True)
+    fig.savefig(path, dpi=150, facecolor=SURFACE)
+    plt.close(fig)
+    return path
+
+
+def plot_outage(report, out_dir):
+    """Sensor outages (outage.json of rmi.evaluate_outage): two charts per test set and mode."""
+    written = []
+    labels = {name: m['label'] for name, m in report['models'].items()}
+    for set_name, entry in report['test_sets'].items():
+        for mode in report['modes']:
+            results = collections.OrderedDict((name, entry['results'][name][mode]) for name in report['models']
+                                              if mode in entry['results'].get(name, {}))
+            if not results:
+                continue
+            tag = '%s_%s' % (file_name(set_name), mode)
+            charts = (plot_outage_bars(report, entry, results, labels,
+                                       '%s: sensor outages, %s inference' % (set_name, mode),
+                                       os.path.join(out_dir, 'outage_%s.png' % tag)),
+                      plot_outage_curves(report, results, labels,
+                                         '%s: error by outage length, %s inference' % (set_name, mode),
+                                         os.path.join(out_dir, 'outage_length_%s.png' % tag)))
+            written += [path for path in charts if path]
+    return written
 
 
 def plot_trajectory(tracks, title, subtitle, path):
@@ -523,6 +668,9 @@ def main():
         gru_file = os.path.join(cfg.paths.runs_dir, 'gru', 'gru_eval.json')
         if os.path.isfile(gru_file):
             written += plot_gru(load_json(gru_file), out_dir)
+        outage_file = os.path.join(cfg.paths.eval_dir, 'outage.json')
+        if os.path.isfile(outage_file):
+            written += plot_outage(load_json(outage_file), out_dir)
         for path in written:
             log('wrote %s' % path)
 

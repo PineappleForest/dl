@@ -1,5 +1,5 @@
 """Loading trained backbones and running them through TransPose's own inference code.
-Shared by rmi.evaluate and rmi.visualize."""
+Shared by rmi.evaluate, rmi.evaluate_outage and rmi.visualize."""
 
 import collections
 import os
@@ -7,8 +7,8 @@ import os
 import torch
 
 from . import layout, tp_bridge
-from .models import CascadeBackbone, param_table
-from .utils import atomic_torch_save, load_json, log, torch_load
+from .models import CascadeBackbone, GRURepair, param_table
+from .utils import atomic_torch_save, count_params, load_json, log, torch_load
 
 OFFICIAL_LABEL = 'TransPose (official weights)'
 
@@ -110,6 +110,27 @@ def load_model(tp, name, path, checkpoint, device):
     return {'name': name, 'kind': kind, 'label': label, 'net': net, 'params': params, 'source': file,
             'config': ckpt.get('config'), 'epoch': ckpt.get('epoch'), 'trained_epochs': len(ckpt.get('history', [])),
             'best': ckpt.get('best')}
+
+
+def load_gru(path, checkpoint, device):
+    """Loads the trained GRU repair. ``path`` is its run folder (<WORK_DIR>/runs/gru) or one of its
+    checkpoint files. Returns a dict with ``model`` (a GRURepair in eval mode on ``device``)."""
+    file = path
+    if not os.path.isfile(file):
+        used = checkpoint
+        file = os.path.join(path, '%s.pt' % used)
+        if not os.path.isfile(file):
+            used = 'last' if checkpoint == 'best' else 'best'
+            file = os.path.join(path, '%s.pt' % used)
+            if not os.path.isfile(file):
+                raise SystemExit('no GRU checkpoint in %s - run runpod/03_train_gru.sh first' % path)
+            log('WARNING: %s has no %s.pt, using %s.pt' % (path, checkpoint, used))
+    ckpt = torch_load(file)
+    model = GRURepair(**ckpt['spec'])
+    model.load_state_dict(ckpt['model'])
+    model.to(device).eval()
+    return {'model': model, 'source': file, 'epoch': ckpt.get('epoch'), 'parameters': count_params(model),
+            'config': ckpt.get('config')}
 
 
 @torch.no_grad()

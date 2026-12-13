@@ -34,7 +34,8 @@ tmux new -s rmi 'bash runpod/run_all.sh'      # the real run; safe to restart, i
 | `runpod/02_train_backbones.sh` | Trains TransPose, Transformer and LSTM, one after the other, with the same settings. |
 | `runpod/03_train_gru.sh` | Trains the GRU repair and reports its error against holding the last reading. |
 | `runpod/04_evaluate.sh` | Scores the three backbones with the TransPose repository's evaluator, offline and online. |
-| `runpod/05_visualize.sh` | Metric charts, training curves, GRU chart, side-by-side motion videos, trajectories. |
+| `runpod/04b_evaluate_outages.sh` | Silences one forearm or shank sensor at a time in the test motions and scores each backbone on complete readings, on the last reading held, and with the GRU repair in front of it. |
+| `runpod/05_visualize.sh` | Metric charts, training curves, GRU chart, outage charts, side-by-side motion videos, trajectories. |
 
 ### Two things the pod needs
 
@@ -75,7 +76,9 @@ Set in [runpod/env.sh](runpod/env.sh); export a variable before running to overr
 | File | Content |
 |---|---|
 | `$WORK_DIR/eval/results.md` | The comparison: SIP error, angular error, positional error, mesh error and jitter for each backbone, offline and online, plus parameter counts and translation error. Also as `results.json` and `results.csv`. |
-| `$WORK_DIR/vis/metrics_*.png` | The same numbers as charts. |
+| `$WORK_DIR/eval/outage.md` | Sensor outages: the pose errors of each backbone inside an outage, in the first 0.5 s after it and over all frames, on complete readings, on the last reading held and with the GRU repair. Also by outage length and by silent sensor, and as `outage.json` and `outage.csv`. |
+| `$WORK_DIR/vis/metrics_*.png` | The numbers of `results.md` as charts. |
+| `$WORK_DIR/vis/outage_*.png` | The numbers of `outage.md` as charts: errors inside outages, and errors against the outage length. |
 | `$WORK_DIR/vis/training_*.png` | Validation errors and training losses per epoch. |
 | `$WORK_DIR/vis/motion_*.mp4` | Ground truth, TransPose, Transformer and LSTM side by side. |
 | `$WORK_DIR/vis/trajectory_*.png` | Root trajectory from above. |
@@ -135,7 +138,16 @@ Pass the same `--set` to the later scripts too, or better, put the change in the
 - **GRU repair** ([rmi/train_gru.py](rmi/train_gru.py)): input is the 72 sensor features with the
   silent sensor held at its last reading, the mask and the gap age. The GRU is causal and changes
   only the missing readings. Outages grow from 100 ms to 500 ms during the first half of training.
-  This is the sensor-only stage; feeding repaired input into the backbones is the next step.
+  It is one network for all three backbones, trained on the sensor readings alone (the sensor-only
+  stage of the proposal).
+- **Sensor outages** ([rmi/evaluate_outage.py](rmi/evaluate_outage.py)): every test motion gets
+  outages the way the GRU saw them in training (3 per 200 frames, 6-30 frames long, one of the four
+  limb sensors at a time), at the same places for every backbone. Each backbone then runs on three
+  inputs: complete readings, the silent sensor held at its last reading, and the output of the
+  GRU. The repository's evaluator scores the frames inside an outage, the first 0.5 s after the
+  sensor returns, and all frames. In the proposal's evaluation plan this gives rows A (LSTM, last
+  reading held), B (Transformer, last reading held) and E (Transformer, sensor-only GRU). Rows C
+  and D need the task-aware GRU, which is not built.
 
 ## Good to know
 
@@ -150,6 +162,9 @@ Pass the same `--set` to the later scripts too, or better, put the change in the
   `--runs transpose=$WORK_DIR/runs/transpose official=/path/to/weights.pt` (list every run you want).
 - Online evaluation feeds one frame at a time and takes the longest (expect tens of minutes per
   backbone on TotalCapture). `--modes offline` skips it.
+- The outage evaluation runs offline only. It scores every backbone on three inputs and on several
+  sets of frames, so it takes several times as long as the offline part of `04_evaluate.sh`.
+  `bash runpod/04b_evaluate_outages.sh --modes offline online` adds the frame-by-frame mode.
 - The repository's evaluator builds the full body mesh of a whole motion at once: roughly 1 GB of
   RAM per 1,000 frames, so a 10,000-frame motion needs about 10 GB. If the evaluation is killed
   for lack of memory, use a pod with more RAM (not a bigger GPU).
