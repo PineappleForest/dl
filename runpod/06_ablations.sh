@@ -18,6 +18,13 @@
 # written first, before any training starts. Safe to restart: finished variants are skipped, an
 # interrupted one continues, and models that are scored already are not scored again.
 #
+# The same command makes the body-surface videos of the main run first (05b_mesh_videos.sh: ground
+# truth | TransPose | Transformer, red where a body is away from the ground truth) and puts them
+# into $WORK_DIR/ablations/mesh_videos. They are made from the weights of run_all.sh, not from an
+# ablation; if they fail, the ablations go on.
+#
+#   bash runpod/06_ablations.sh --videos 5 --video-seconds 15   # more and longer videos (default: 3 of 10 s)
+#   bash runpod/06_ablations.sh --videos 0                 # no videos
 #   bash runpod/06_ablations.sh --studies swap             # only the study that needs no training
 #   bash runpod/06_ablations.sh --studies swap order       # any selection of the four
 #   bash runpod/06_ablations.sh --no-train                 # the report of what is trained so far

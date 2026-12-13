@@ -26,11 +26,19 @@ Everything is written to <WORK_DIR>/ablations:
     charts/ablation_<study>_training.png               validation errors of the trained variants per epoch
     runs/<variant>/                                    the trained variants (checkpoints, history.json, ...)
     scores.json                                        the scores that are computed already
+    mesh_videos/                                       videos of the main run, see below
     ablations.log                                      written by runpod/06_ablations.sh
 
+The command also makes the body-surface videos of rmi.mesh_video from the weights of the main run
+(ground truth | TransPose | Transformer, red where a body is away from the ground truth), before
+anything else: --videos sets how many motions (default 3, 0 = none), --video-seconds their length.
+They are no ablation; they are made here so that one command gives all the evidence. If they
+fail, the ablations go on.
+
 The command can be started again at any time: finished variants are skipped, an interrupted one
-continues after its last finished epoch, and a model that was scored before is not scored again
-(scores.json keeps the result for a checkpoint file and a test set).
+continues after its last finished epoch, a model that was scored before is not scored again
+(scores.json keeps the result for a checkpoint file and a test set), and videos that are there
+already are kept.
 
 When variants still have to be trained, two things come before the long trainings:
 
@@ -322,6 +330,35 @@ def train_variant(name, overrides, args, run_dir, position, extra=()):
                          'Start the same command again to continue where it stopped.' % (name, code))
 
 
+# ---- videos of the main run ----------------------------------------------------------------------
+
+def make_mesh_videos(args, out_dir):
+    """Body-surface videos of the main run (rmi.mesh_video: ground truth, TransPose and Transformer,
+    red where a body is away from the ground truth), made in a process of their own and written to
+    <out>/mesh_videos. Clips that are there already are kept. Returns the exit code of that process."""
+    command = [sys.executable, '-m', 'rmi.mesh_video', '--out', os.path.join(out_dir, 'mesh_videos'),
+               '--num-seqs', str(int(args.videos)), '--seconds', str(float(args.video_seconds)),
+               '--checkpoint', args.checkpoint, '--config', os.path.abspath(args.config), '--device', args.device]
+    for key in ('work_dir', 'amass_dir', 'smpl_file', 'transpose_dir'):
+        if getattr(args, key, None):
+            command += ['--' + key.replace('_', '-'), getattr(args, key)]
+    if args.test_sets:
+        command += ['--test-set'] + list(args.test_sets)
+    if args.overrides:
+        command += ['--set'] + list(args.overrides)
+    return subprocess.call(command, cwd=PROJECT_DIR)
+
+
+def mesh_video_clips(out_dir):
+    """The clips in <out>/mesh_videos (listed in the mesh_videos.json of rmi.mesh_video), for the report."""
+    try:
+        index = load_json(os.path.join(out_dir, 'mesh_videos', 'mesh_videos.json'))
+        return [{'video': clip['video'], 'image': clip['image'], 'motion': clip['motion'], 'models': clip['models']}
+                for _, clip in sorted(index['clips'].items())]
+    except Exception:
+        return []
+
+
 # ---- scoring -------------------------------------------------------------------------------------
 
 def file_stamp(path):
@@ -537,11 +574,22 @@ def write_markdown(report, path):
                 lines.append('- **%s**: %s' % (row_title(study, key),
                                                ', '.join(part for part in (changed or 'no setting changed', used) if part)))
             lines.append('')
+    clips = report.get('mesh_videos') or []
+    if clips:
+        lines += ['## Videos of the main run', '',
+                  'The ground truth and the backbones of the main run as body surfaces, side by side. A body is gray where',
+                  'it lies on the ground truth and turns red with the distance from it. These are the trained backbones of',
+                  '`results.md`, not an ablation. The mesh error is the mean over the surface and over the clip.', '']
+        rows = [[clip['motion'], '`mesh_videos/%s`' % clip['video'],
+                 ', '.join('%s %.1f cm' % (m['label'], m['mesh_error_cm']) for m in clip['models'])] for clip in clips]
+        lines += table(['Motion', 'Video', 'Mesh error in the clip'], rows, 3) + ['']
     lines += ['## Files', '',
               '- `charts/ablation_<study>_<test set>_<mode>.png`: the tables above as charts',
               '- `charts/ablation_<study>_training.png`: validation errors of the trained variants per epoch',
               '- `runs/<variant>/`: the trained variants (`best.pt`, `last.pt`, `history.json`, `params.json`)',
               '- `ablations.json`, `ablations.csv`: the numbers; the json also holds the error of every single test motion']
+    if clips:
+        lines.append('- `mesh_videos/`: the videos above, one picture per video (`.png`) and `mesh_videos.json`')
     with open(path, 'w', encoding='utf-8') as f:
         f.write('\n'.join(lines) + '\n')
 
@@ -576,6 +624,10 @@ def main():
     parser.add_argument('--max-seqs', type=int, default=0, help='only this many motions per test set (0 = all)')
     parser.add_argument('--max-frames', type=int, default=0, help='only the first frames of each motion (0 = all)')
     parser.add_argument('--out', default=None, help='default: <WORK_DIR>/ablations')
+    parser.add_argument('--videos', type=int, default=3,
+                        help='body-surface videos of the main run (ground truth, TransPose, Transformer; red where a '
+                             'body is away from the ground truth): this many motions, 0 = none')
+    parser.add_argument('--video-seconds', type=float, default=10.0, help='length of each of these videos')
     parser.add_argument('--device', default='auto')
     parser.add_argument('--eval-device', default='cpu', choices=['cpu', 'cuda'],
                         help='where the evaluator builds the body meshes; cpu is the repository\'s own setting')
@@ -625,6 +677,15 @@ def main():
             jobs += list(TRAINED[study]['variants'])
     for name, overrides in jobs:
         check_run_folder(os.path.join(runs_dir, name), name, overrides, args, write=not args.no_train)
+
+    # ---- videos of the main run: they need no ablation, so they come before the long part ---
+    if args.videos > 0:
+        log('first the videos of the main run (body surfaces: ground truth, TransPose, Transformer); this takes '
+            'some minutes')
+        if make_mesh_videos(args, out_dir) != 0:
+            log('WARNING: the videos could not be made (the messages are above). The ablations go on without them; '
+                'runpod/05b_mesh_videos.sh makes them alone')
+
     if not args.no_train:
         todo = [(name, overrides) for name, overrides in jobs if not finished(os.path.join(runs_dir, name))]
         if todo:
@@ -652,7 +713,8 @@ def main():
                 else:
                     log('the trial ran through')
             log('next the report of what is there already; the trainings start after it')
-            code = subprocess.call([sys.executable, '-m', 'rmi.ablations', '--no-train'] + sys.argv[1:], cwd=PROJECT_DIR)
+            interim = [sys.executable, '-m', 'rmi.ablations'] + sys.argv[1:] + ['--no-train', '--videos', '0']
+            code = subprocess.call(interim, cwd=PROJECT_DIR)
             if code != 0:
                 raise SystemExit('the report could not be written (its messages are above), so no training was started')
             for i, (name, overrides) in enumerate(todo):
@@ -742,6 +804,7 @@ def main():
     if not report['studies']:
         log('nothing to report yet')
         return
+    report['mesh_videos'] = mesh_video_clips(out_dir)
     save_json(report, os.path.join(out_dir, 'ablations.json'))
     write_markdown(report, os.path.join(out_dir, 'ablations.md'))
     write_csv(report, os.path.join(out_dir, 'ablations.csv'))

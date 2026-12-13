@@ -74,6 +74,39 @@ With `--set`, the settings no longer match the main run, so a reference with the
 trained as well (8 shorter trainings) and the comparison stays like for like. Use `--out` to keep
 such a set apart from full-length ablations.
 
+### Body-surface videos: where on the body is a model wrong?
+
+`06_ablations.sh` makes these first, from the weights of `run_all.sh`, and puts them into
+`$WORK_DIR/ablations/mesh_videos` (they are no ablation; one command then gives all the evidence).
+On their own, also only when `run_all.sh` has finished:
+
+```bash
+bash runpod/05b_mesh_videos.sh       # 3 motions, 10 s each, written to $WORK_DIR/vis
+```
+
+A video shows the ground truth, TransPose and the Transformer side by side as body surfaces (the
+SMPL mesh of the mean body shape). A body is gray where its surface lies on the ground truth and
+turns red with the distance from it; at 15 cm and beyond it is fully red (`--max-cm`). The line
+below a body gives its mesh error for the frame and for the clip, measured like the mesh error in
+`results.md`.
+
+- Every body stands at its own place and keeps the true height of the pelvis. The way through the
+  room is left out, and so is the translation a model predicts (`trajectory_*.png` shows that), so
+  the colour shows the pose and nothing else.
+- Hands and feet are kept straight in every body, also in the ground truth: none of the networks
+  predicts wrists and ankles, and the repository's evaluator leaves them out the same way.
+- The clip is the 10 seconds of a motion in which the true pose changes most, a rule that looks at
+  no model. `--seqs`, `--start` and `--seconds` choose by hand.
+- Every video comes with one picture (`.png`): the frame in which the models differ most. It is
+  picked to show a difference, not a typical frame.
+
+```bash
+bash runpod/05b_mesh_videos.sh --seqs 0 7 21 --seconds 15                 # choose the motions and the length
+bash runpod/05b_mesh_videos.sh --backbones transpose transformer lstm     # the LSTM as a fourth body
+bash runpod/06_ablations.sh --videos 5 --video-seconds 15                 # more and longer videos with the ablations
+bash runpod/06_ablations.sh --videos 0                                    # the ablations without videos
+```
+
 ### Two things the pod needs
 
 1. **AMASS (SMPL+H)** in one folder, either as the archives downloaded from the website
@@ -124,6 +157,7 @@ Set in [runpod/env.sh](runpod/env.sh); export a variable before running to overr
 | `$WORK_DIR/ablations/ablations.md` | The ablations (`06_ablations.sh`): one table per study with the five error measures of the repository's evaluator, and on how many test motions each row beats the design of the comparison. Also as `ablations.json` and `ablations.csv`. |
 | `$WORK_DIR/ablations/charts/` | The ablation tables as charts (`ablation_<study>_<test set>_<mode>.png`) and the validation errors of the trained variants per epoch (`ablation_<study>_training.png`). |
 | `$WORK_DIR/ablations/runs/<variant>/` | The trained variants: checkpoints, `history.json`, `params.json`. The log of the command is `$WORK_DIR/ablations/ablations.log`. |
+| `$WORK_DIR/ablations/mesh_videos/` | Body-surface videos of the main run, made by `06_ablations.sh`: ground truth, TransPose and Transformer side by side, red where a body is away from the ground truth (`mesh_<test set>_<n>.mp4`), one picture per video (`.png`) and `mesh_videos.json` with the mesh error of every model per clip. `05b_mesh_videos.sh` writes the same files to `$WORK_DIR/vis`. |
 
 ## What is the same for the three backbones, and what differs
 
@@ -199,6 +233,15 @@ Pass the same `--set` to the later scripts too, or better, put the change in the
   Pose-S2 of the other. Every row is scored like the backbones in `results.md`. Each row is a
   single training run; TransPose and "LSTM in all three stages" are the same network trained
   twice, so the gap between those two rows shows how much two runs differ by chance.
+- **Body-surface videos** ([rmi/mesh_video.py](rmi/mesh_video.py)): the repository's body model
+  turns the true pose and the pose of every model into the SMPL mesh of the mean body. The
+  distance between the same point of the surface on a model's body and on the true one, with the
+  pelvis of both at the same place, sets the colour; its mean over the surface is the mesh error
+  of the repository's evaluator. Everything is drawn off-screen (no display, no OpenGL, no
+  further package). matplotlib cannot hide what lies behind something else, so the module draws
+  the bodies itself: every triangle that faces the viewer is filled pixel by pixel, the nearest
+  one shows (a depth buffer), and the colours are blended smoothly. matplotlib adds the text and
+  writes the video.
 
 ## Good to know
 
@@ -216,6 +259,9 @@ Pass the same `--set` to the later scripts too, or better, put the change in the
   fail, it tries again with the training data kept in main memory (`train.data_device=cpu`, which
   changes no result) and trains the two variants concerned that way. If that fails too, it stops
   at once and says so; `--studies swap order depth` then leaves the attention span out.
+- The body-surface videos are 300 pictures per 10 s clip and take some minutes (not measured).
+  If they cannot be made, `06_ablations.sh` says so and goes on with the ablations;
+  `05b_mesh_videos.sh` makes them alone afterwards.
 - The test data is synthetic IMU data from AMASS TotalCapture, so the numbers are not directly
   comparable with the real-sensor numbers in the TransPose paper. A test set in the repository's
   own `test.pt` format (for example real DIP-IMU processed with the repository's `preprocess.py`)
